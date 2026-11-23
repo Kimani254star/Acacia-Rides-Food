@@ -474,7 +474,7 @@ function renderCustomerDashboard() {
             </div>`;
         });
         foods.forEach(f => {
-            html += `<div class="activity-item customer-item"><div><strong>Food Order: ${f.item}</strong><span>Price: KES ${f.price}</span></div><span class="status pending">Kitchen Preparing</span></div>`;
+            html += `<div class="activity-item customer-item"><div><strong>Food order: ${escHtml(f.item)}</strong><span>${f.restaurantName ? escHtml(f.restaurantName) + ' | ' : ''}KES ${f.price}${f.address ? ' | ' + escHtml(f.address) : ''}</span></div><span class="status pending">${FOOD_STATUS_LABELS[f.status || 'placed'] || 'Kitchen Preparing'}</span></div>`;
         });
         activity.innerHTML = html;
     }
@@ -618,47 +618,152 @@ function cancelRide(id) {
     renderCustomerDashboard();
 }
 
+function escHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* ---- restaurant menus (kept per restaurant) ---- */
+const DEFAULT_MENU = [{ id: 'd1', name: 'Deluxe Pizza Deal', price: 1000, inStock: true }, { id: 'd2', name: 'Swahili Biryani Special', price: 750, inStock: true }];
+function getMenus() { try { return JSON.parse(localStorage.getItem('acaciaMenus') || '{}') || {}; } catch (e) { return {}; } }
+function menuFor(email) { const m = getMenus(); return Array.isArray(m[email]) ? m[email] : DEFAULT_MENU.map(x => ({ ...x })); }
+function saveMenuFor(email, items) { const m = getMenus(); m[email] = items; localStorage.setItem('acaciaMenus', JSON.stringify(m)); }
+
+function renderRestaurantMenu() {
+    const box = document.getElementById('restaurantMenuItems'); if (!box || !currentUser) return;
+    const items = menuFor(currentUser.email);
+    box.innerHTML = items.length ? items.map(i => `
+        <div class="activity-item">
+            <div><strong>${escHtml(i.name)}</strong><span>KES ${Number(i.price).toLocaleString()}</span></div>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="request-btn" style="padding:8px 12px;${i.inStock ? '' : 'background:#6b7280;'}" onclick="toggleMenuStock('${i.id}')">${i.inStock ? 'In stock' : 'Sold out'}</button>
+                <button type="button" class="request-btn" style="padding:8px 12px;background:#b91c1c;" onclick="removeMenuItem('${i.id}')">Remove</button>
+            </div>
+        </div>`).join('') : '<p style="color:#6b7280;">No dishes yet. Add your first dish below.</p>';
+}
+function addMenuItem(e) {
+    e.preventDefault();
+    const name = document.getElementById('menuItemName').value.trim();
+    const price = parseFloat(document.getElementById('menuItemPrice').value);
+    if (!name || !(price > 0)) { alert('Enter a dish name and a price above 0.'); return; }
+    const items = menuFor(currentUser.email); items.push({ id: 'm' + Date.now(), name, price, inStock: true });
+    saveMenuFor(currentUser.email, items); e.target.reset(); renderRestaurantMenu();
+}
+function toggleMenuStock(id) { const items = menuFor(currentUser.email); const it = items.find(x => x.id === id); if (it) it.inStock = !it.inStock; saveMenuFor(currentUser.email, items); renderRestaurantMenu(); }
+function removeMenuItem(id) { if (!confirm('Remove this dish?')) return; saveMenuFor(currentUser.email, menuFor(currentUser.email).filter(x => x.id !== id)); renderRestaurantMenu(); }
+
+/* ---- customer: order food ---- */
+let foodCart = {};
+function foodRestaurants() {
+    const rs = getUsers().filter(u => u.role === 'restaurant').map(r => ({ email: r.email, name: r.name }));
+    return rs.length ? rs : [{ email: '', name: 'Acacia Kitchen' }];
+}
+function closeFoodModal() { document.getElementById('foodOrderModal')?.remove(); document.removeEventListener('keydown', foodModalEscape); }
+function foodModalEscape(e) { if (e.key === 'Escape') closeFoodModal(); }
 function openFoodModal() {
-    const item = prompt("What would you like to order?", "Deluxe Pizza Deal");
-    if (!item) return;
-    const price = 800;
-
-    if ((currentUser.balance || 0) < price) {
-        alert("Insufficient balance! Top up your wallet first.");
-        switchCustomerTab('wallet');
-        return;
-    }
-
-    currentUser.balance -= price;
-    updateUserInStorage(currentUser);
-
-    let foods = JSON.parse(localStorage.getItem("acaciaFoods") || "[]");
-    foods.push({ id: Date.now(), customer: currentUser.name, email: currentUser.email, item, price });
-    localStorage.setItem("acaciaFoods", JSON.stringify(foods));
-
-    alert(`Order sent to kitchen! KES ${price} paid.`);
+    if (document.getElementById('foodOrderModal')) return;
+    foodCart = {};
+    const overlay = document.createElement('div');
+    overlay.id = 'foodOrderModal'; overlay.className = 'ride-modal-overlay';
+    overlay.innerHTML = `
+        <div class="ride-modal" role="dialog" aria-modal="true" aria-labelledby="foodModalTitle" style="max-height:90vh;overflow-y:auto;">
+            <h3 id="foodModalTitle">Order food</h3>
+            <label for="foodRestaurant">Restaurant</label>
+            <select id="foodRestaurant" onchange="foodRestChanged()">${foodRestaurants().map(r => `<option value="${escHtml(r.email)}">${escHtml(r.name)}</option>`).join('')}</select>
+            <div id="foodItems" style="margin-top:10px;"></div>
+            <label for="foodAddress">Delivery address</label>
+            <input id="foodAddress" type="text" placeholder="e.g. Kilimani, Argwings Kodhek Rd" autocomplete="off">
+            <p id="foodTotal" class="ride-quote" style="margin:12px 0 4px;font-weight:700;"></p>
+            <div class="ride-modal-actions">
+                <button type="button" class="ride-cancel-btn" onclick="closeFoodModal()">Cancel</button>
+                <button type="button" class="ride-confirm-btn" onclick="placeFoodOrder()">Place order</button>
+            </div>
+        </div>`;
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeFoodModal(); });
+    document.addEventListener('keydown', foodModalEscape);
+    document.body.appendChild(overlay);
+    foodRestChanged();
+}
+function foodRestChanged() {
+    foodCart = {};
+    const email = document.getElementById('foodRestaurant').value;
+    const items = menuFor(email).filter(i => i.inStock);
+    document.getElementById('foodItems').innerHTML = items.length ? items.map(i => `
+        <div class="activity-item" style="padding:10px 0;">
+            <div><strong>${escHtml(i.name)}</strong><span>KES ${Number(i.price).toLocaleString()}</span></div>
+            <div style="display:flex;align-items:center;gap:10px;">
+                <button type="button" class="request-btn" style="padding:6px 12px;" onclick="foodQty('${i.id}',-1)" aria-label="Less">&minus;</button>
+                <strong id="fq_${i.id}">0</strong>
+                <button type="button" class="request-btn" style="padding:6px 12px;" onclick="foodQty('${i.id}',1)" aria-label="More">+</button>
+            </div>
+        </div>`).join('') : '<p style="color:#6b7280;">This restaurant has nothing in stock right now.</p>';
+    foodTotals();
+}
+function foodQty(id, d) {
+    foodCart[id] = Math.max(0, (foodCart[id] || 0) + d);
+    const el = document.getElementById('fq_' + id); if (el) el.textContent = foodCart[id];
+    foodTotals();
+}
+function foodLines() {
+    const email = document.getElementById('foodRestaurant').value;
+    return menuFor(email).filter(i => (foodCart[i.id] || 0) > 0).map(i => ({ name: i.name, price: Number(i.price), qty: foodCart[i.id] }));
+}
+function foodTotals() {
+    const total = foodLines().reduce((a, l) => a + l.price * l.qty, 0);
+    const bal = currentUser.balance || 0;
+    const el = document.getElementById('foodTotal'); if (!el) return;
+    el.textContent = `Total: KES ${total.toLocaleString()} · Wallet: KES ${bal.toLocaleString()}` + (total > bal ? ' (top up needed)' : '');
+}
+function placeFoodOrder() {
+    const lines = foodLines(); const address = document.getElementById('foodAddress').value.trim();
+    if (!lines.length) return showRideToast('Choose at least one dish.');
+    if (!address) return showRideToast('Enter a delivery address.');
+    const total = lines.reduce((a, l) => a + l.price * l.qty, 0);
+    if ((currentUser.balance || 0) < total) { closeFoodModal(); showRideToast('Insufficient wallet balance. Please top up your wallet.'); switchCustomerTab('wallet'); return; }
+    const sel = document.getElementById('foodRestaurant'); const restName = sel.options[sel.selectedIndex].text;
+    currentUser.balance -= total; updateUserInStorage(currentUser);
+    const foods = JSON.parse(localStorage.getItem('acaciaFoods') || '[]');
+    foods.push({ id: Date.now(), customer: currentUser.name, email: currentUser.email, restaurantEmail: sel.value, restaurantName: restName,
+        items: lines, item: lines.map(l => `${l.qty} x ${l.name}`).join(', '), price: total, address, status: 'placed', createdAt: Date.now() });
+    localStorage.setItem('acaciaFoods', JSON.stringify(foods));
+    closeFoodModal(); showRideToast(`Order sent to ${restName}. KES ${total.toLocaleString()} paid from your wallet.`);
     renderCustomerDashboard();
 }
 
+/* ---- customer: send a parcel ---- */
+const PARCEL_FARES = { Small: 250, Medium: 400, Large: 600 };
+function closeParcelModal() { document.getElementById('parcelModal')?.remove(); document.removeEventListener('keydown', parcelModalEscape); }
+function parcelModalEscape(e) { if (e.key === 'Escape') closeParcelModal(); }
 function openParcelModal() {
-    const details = prompt("Enter parcel contents & delivery address:", "Documents to Kilimani");
-    if (!details) return;
-    const fare = 400;
-
-    if ((currentUser.balance || 0) < fare) {
-        alert("Insufficient balance!");
-        switchCustomerTab('wallet');
-        return;
-    }
-
-    currentUser.balance -= fare;
-    updateUserInStorage(currentUser);
-
-    let rides = JSON.parse(localStorage.getItem("acaciaRides") || "[]");
-    rides.push({ id: Date.now(), customer: currentUser.name, email: currentUser.email, pickup: "Parcel Pickup", dropoff: details, fare });
-    localStorage.setItem("acaciaRides", JSON.stringify(rides));
-
-    alert("Courier dispatched for delivery!");
+    if (document.getElementById('parcelModal')) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'parcelModal'; overlay.className = 'ride-modal-overlay';
+    overlay.innerHTML = `
+        <div class="ride-modal" role="dialog" aria-modal="true" aria-labelledby="parcelTitle" style="max-height:90vh;overflow-y:auto;">
+            <h3 id="parcelTitle">Send a parcel</h3>
+            <label for="parcelPickup">Pickup address</label><input id="parcelPickup" type="text" placeholder="Where should the courier collect it?" autocomplete="off">
+            <label for="parcelDropoff">Delivery address</label><input id="parcelDropoff" type="text" placeholder="Where should it go?" autocomplete="off">
+            <label for="parcelContents">What is inside?</label><input id="parcelContents" type="text" placeholder="e.g. Documents" autocomplete="off">
+            <div class="ride-types" role="radiogroup" aria-label="Parcel size">
+                ${Object.keys(PARCEL_FARES).map((k, i) => `<label class="ride-type-option"><input type="radio" name="parcelSize" value="${k}" ${i === 1 ? 'checked' : ''}><span><strong>${k}</strong><em>KES ${PARCEL_FARES[k]}</em></span></label>`).join('')}
+            </div>
+            <p class="ride-quote" style="margin:10px 0 4px;">The delivery fee is taken from your wallet (KES ${(currentUser.balance || 0).toLocaleString()}).</p>
+            <div class="ride-modal-actions">
+                <button type="button" class="ride-cancel-btn" onclick="closeParcelModal()">Cancel</button>
+                <button type="button" class="ride-confirm-btn" onclick="submitParcel()">Send parcel</button>
+            </div>
+        </div>`;
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeParcelModal(); });
+    document.addEventListener('keydown', parcelModalEscape);
+    document.body.appendChild(overlay);
+}
+function submitParcel() {
+    const pickup = document.getElementById('parcelPickup').value.trim(), dropoff = document.getElementById('parcelDropoff').value.trim(), contents = document.getElementById('parcelContents').value.trim();
+    if (!pickup || !dropoff) return showRideToast('Enter the pickup and delivery addresses.');
+    const size = document.querySelector('input[name="parcelSize"]:checked')?.value || 'Medium'; const fare = PARCEL_FARES[size];
+    if ((currentUser.balance || 0) < fare) { closeParcelModal(); showRideToast('Insufficient wallet balance. Please top up your wallet.'); switchCustomerTab('wallet'); return; }
+    currentUser.balance -= fare; updateUserInStorage(currentUser);
+    const rides = JSON.parse(localStorage.getItem('acaciaRides') || '[]');
+    rides.push({ id: Date.now(), customer: currentUser.name, email: currentUser.email, pickup, dropoff, fare, rideType: 'Parcel (' + size + ')', parcel: contents, status: 'requested', createdAt: Date.now() });
+    localStorage.setItem('acaciaRides', JSON.stringify(rides));
+    closeParcelModal(); showRideToast(`Parcel requested. KES ${fare} paid from your wallet. A courier will accept it soon.`);
     renderCustomerDashboard();
 }
 
@@ -775,29 +880,43 @@ function switchRestaurantTab(tab) {
     document.getElementById("rstOrdersTab").className = tab === 'orders' ? 'active' : '';
     document.getElementById("rstMenuTab").className = tab === 'menu' ? 'active' : '';
     document.getElementById("rstEarningsTab").className = tab === 'earnings' ? 'active' : '';
+    if (tab === 'menu') renderRestaurantMenu();
 }
 
+const FOOD_STATUS_LABELS = { placed: 'Order received', preparing: 'Being prepared' };
 function renderRestaurantDashboard() {
     document.getElementById("restaurantName").textContent = currentUser.name;
     document.getElementById("restEarnings").textContent = "KES " + (currentUser.balance || 0).toLocaleString();
     document.getElementById("restCount").textContent = currentUser.actionsCount || 0;
 
     const container = document.getElementById("foodRequestsContainer");
-    const foods = JSON.parse(localStorage.getItem("acaciaFoods") || "[]");
-    if(foods.length === 0) {
+    const foods = JSON.parse(localStorage.getItem("acaciaFoods") || "[]").filter(f => !f.restaurantEmail || f.restaurantEmail === currentUser.email);
+    if (foods.length === 0) {
         container.innerHTML = `<p style='color:#6b7280;'>No pending food orders.</p>`;
         return;
     }
     const rate = currentCommissionRate / 100;
-    container.innerHTML = foods.map(food => `
+    container.innerHTML = foods.map(food => {
+        const st = food.status || 'placed';
+        return `
         <div class="activity-item restaurant-item">
-            <div><strong>${food.item}</strong><span>Customer: ${food.customer}</span></div>
+            <div><strong>${escHtml(food.item)}</strong><span>Customer: ${escHtml(food.customer)}${food.address ? ' | Deliver to: ' + escHtml(food.address) : ''}</span><span class="status pending" style="display:inline-block;margin-top:4px;">${FOOD_STATUS_LABELS[st] || st}</span></div>
             <div>
-                <span style="font-weight:bold; color:#f59e0b; margin-right:15px;">Payout: KES ${food.price * (1 - rate)}</span>
-                <button class="request-btn" style="background:#f59e0b;" onclick="acceptFood(${food.id}, ${food.price})">Fulfill Order</button>
+                <span style="font-weight:bold; color:#f59e0b; margin-right:15px;">Payout: KES ${(food.price * (1 - rate)).toFixed(0)}</span>
+                ${st === 'placed'
+                    ? `<button class="request-btn" style="background:#f59e0b;" onclick="advanceFood(${food.id})">Start preparing</button>`
+                    : `<button class="request-btn" style="background:#f59e0b;" onclick="acceptFood(${food.id}, ${food.price})">Fulfill Order</button>`}
             </div>
-        </div>
-    `).join('');
+        </div>`;
+    }).join('');
+}
+
+function advanceFood(id) {
+    const foods = JSON.parse(localStorage.getItem("acaciaFoods") || "[]");
+    const food = foods.find(f => f.id === id); if (!food) return;
+    food.status = 'preparing'; food.updatedAt = Date.now();
+    localStorage.setItem("acaciaFoods", JSON.stringify(foods));
+    renderRestaurantDashboard();
 }
 
 function acceptFood(id, grossPrice) {
@@ -971,6 +1090,6 @@ function updateUserInStorage(userObj) {
 }
 
 /* Make the page's inline onclick/onsubmit handlers able to reach these functions. */
-Object.assign(window, {addStaffUser, removeStaffUser, renderStaffList, acaciaPhoneId, acceptFood, acceptRide, addHistoryItem, addRevenue, advanceRide, askAIGuide, cancelRide, checkAutoLogin, closeAuth, closeRideModal, confirmRideRequest, deleteFeedbackItem, detectUserLocation, fetchDevLocation, getFeedback, getHistory, getRevenue, getUsers, handleFeedbackSubmit, handleLogin, handleRegister, logout, openAuth, openFoodModal, openParcelModal, openRideModal, renderCustomerDashboard, renderCustomerHistory, renderDriverDashboard, renderPublicTestimonials, renderRestaurantDashboard, resolveComplaint, rideModalEscape, saveCommissionRate, saveFeedback, saveUsers, selectStarRating, selectedRideType, sendAIMessage, showAuth, showRideToast, showSection, submitComplaint, submitGuestRideRequest, switchAdminTab, switchCustomerTab, switchDriverTab, switchRestaurantTab, toggleAIChat, toggleDriverStatus, togglePasswordVisibility, toggleTestimonialApproval, topUpWallet, updateGoogleMapIframe, updateRideQuote, updateUserInStorage, useCurrentLocationForRide});
+Object.assign(window, {closeFoodModal, foodRestChanged, foodQty, placeFoodOrder, closeParcelModal, submitParcel, addMenuItem, toggleMenuStock, removeMenuItem, renderRestaurantMenu, advanceFood, addStaffUser, removeStaffUser, renderStaffList, acaciaPhoneId, acceptFood, acceptRide, addHistoryItem, addRevenue, advanceRide, askAIGuide, cancelRide, checkAutoLogin, closeAuth, closeRideModal, confirmRideRequest, deleteFeedbackItem, detectUserLocation, fetchDevLocation, getFeedback, getHistory, getRevenue, getUsers, handleFeedbackSubmit, handleLogin, handleRegister, logout, openAuth, openFoodModal, openParcelModal, openRideModal, renderCustomerDashboard, renderCustomerHistory, renderDriverDashboard, renderPublicTestimonials, renderRestaurantDashboard, resolveComplaint, rideModalEscape, saveCommissionRate, saveFeedback, saveUsers, selectStarRating, selectedRideType, sendAIMessage, showAuth, showRideToast, showSection, submitComplaint, submitGuestRideRequest, switchAdminTab, switchCustomerTab, switchDriverTab, switchRestaurantTab, toggleAIChat, toggleDriverStatus, togglePasswordVisibility, toggleTestimonialApproval, topUpWallet, updateGoogleMapIframe, updateRideQuote, updateUserInStorage, useCurrentLocationForRide});
 
 })();

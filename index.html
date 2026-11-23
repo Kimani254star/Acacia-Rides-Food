@@ -497,16 +497,15 @@
 <div class="dashboard-header"><h1>Menu & Inventory Items</h1></div>
 <div class="dashboard-panel">
 <h2>Active Menu Catalog</h2>
-<div id="restaurantMenuItems">
-<div class="activity-item">
-<div><strong>Deluxe Pizza Deal</strong><span>KES 1,000</span></div>
-<span class="status completed">In Stock</span>
+<div id="restaurantMenuItems"></div>
 </div>
-<div class="activity-item">
-<div><strong>Swahili Biryani Special</strong><span>KES 750</span></div>
-<span class="status completed">In Stock</span>
-</div>
-</div>
+<div class="dashboard-panel">
+<h2>Add a dish</h2>
+<form onsubmit="addMenuItem(event)" class="auth-form" style="padding:0;max-width:420px;">
+<div class="input-box"><label>Dish name</label><input type="text" id="menuItemName" placeholder="e.g. Chicken &amp; Chips" required></div>
+<div class="input-box"><label>Price (KES)</label><input type="number" id="menuItemPrice" min="1" placeholder="e.g. 650" required></div>
+<button type="submit" class="auth-button">Add dish</button>
+</form>
 </div>
 </div>
 
