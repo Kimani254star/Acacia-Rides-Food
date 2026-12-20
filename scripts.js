@@ -613,8 +613,8 @@
           if (job.type === 'ride') {
             if (job.status === 'Searching Driver') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'Driver Assigned')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">Accept Ride</button>`;
             else if (job.status === 'Driver Assigned') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'Arriving')" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl">Mark Arriving</button>`;
-            else if (job.status === 'Arriving') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'On Trip')" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">Start Trip</button>`;
-            else if (job.status === 'On Trip') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'Completed')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">Complete Trip</button>`;
+            else if (job.status === 'Arriving') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'On Trip')" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">Start Ride</button>`;
+            else if (job.status === 'On Trip') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'Completed')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">End Ride</button>`;
           } else {
             if (job.status === 'Ready for Courier') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'Courier Assigned')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">Accept Pickup</button>`;
             else if (job.status === 'Courier Assigned') actionBtn = `<button onclick="advanceDriverJob('${job.id}', 'Completed')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">Complete Delivery</button>`;
@@ -900,11 +900,12 @@ async function refresh() {
 
   const jobs = R.filter(x => x.status !== 'cancelled').map(x => ({
     id: x.id, code: code('R', x.id), type: 'ride', title: `${x.pickup} → ${x.destination}`, vehicle: x.vehicle, fare: +x.fare, payment: x.payment,
-    customer: x.customer_name || 'Customer', status: RS[x.status], driver: x.driver_name, plate: x.driver_plate, driverId: x.driver_id, at: x.created_at }));
+    customer: x.customer_name || 'Customer', status: RS[x.status], driver: x.driver_name, plate: x.driver_plate, driverId: x.driver_id, at: x.created_at,
+    pickup: x.pickup, dest: x.destination, driverPhone: x.driver_phone, customerPhone: x.customer_phone, startedAt: x.started_at, endedAt: x.ended_at, rating: x.rating, review: x.review }));
   if (role === 'driver' || role === 'admin') O.filter(x => FOOD_JOB[x.status]).forEach(x => jobs.push({
     id: x.id, code: code('F', x.id), type: 'food', title: `${x.restaurant_name} → ${x.address || 'Customer'}`,
     details: x.items.map(i => `${i.qty}x ${i.name}`).join(', '), fare: +x.delivery_fee, payment: x.payment,
-    customer: x.customer_name || 'Customer', status: FOOD_JOB[x.status], driverId: x.courier_id, orderId: x.id, at: x.created_at }));
+    customer: x.customer_name || 'Customer', status: FOOD_JOB[x.status], driverId: x.courier_id, orderId: x.id, at: x.created_at, address: x.address }));
   jobs.sort((a, b) => b.at.localeCompare(a.at));
   state.driverJobs = jobs;
   state.foodOrders = O.filter(x => x.status !== 'cancelled').map(x => ({ id: x.id, code: code('O', x.id), customer: x.customer_name || 'Customer',
@@ -931,7 +932,59 @@ function paint() {
   document.getElementById('active-food-tracker').classList.toggle('hidden', !state.activeFoodOrderId);
   if (state.activeFoodOrderId) renderActiveFoodTracker();
   renderFoodCategories(); renderFoodMenu(); renderCart(); renderDriverPortal(); renderRestaurantDashboard(); renderAdminDashboard(); updateNavBadges();
+  rideExtras();
+  const j = state.driverJobs.find(x => x.id === state.activeRideId), nb = document.getElementById('new-ride-btn');
+  if (nb) nb.textContent = j && ['Searching Driver', 'Driver Assigned'].includes(j.status) ? 'Cancel ride' : 'New ride';
+  const rated = state.driverJobs.filter(x => x.type === 'ride' && x.driverId === me.id && x.rating), kr = document.getElementById('driver-kpi-rating');
+  if (kr && me.role === 'driver') kr.textContent = rated.length ? `★ ${(rated.reduce((t, x) => t + x.rating, 0) / rated.length).toFixed(1)} average (${rated.length} rating${rated.length > 1 ? 's' : ''})` : 'No ratings yet';
 }
+
+/* ---------- ride extras: call, destination, start/end times, rating ---------- */
+let pendingStars = 0, pendingReview = '';
+const tel = p => 'tel:' + String(p).replace(/[^\d+]/g, '');
+const mapsUrl = (o, d) => 'https://www.google.com/maps/dir/?api=1' + (o ? '&origin=' + encodeURIComponent(o) : '') + '&destination=' + encodeURIComponent(d);
+const hm = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const BTN = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold';
+window.setStars = n => { pendingStars = n; rideExtras(); };
+window.setReview = v => { pendingReview = v; };
+function rideExtras() {
+  const box = document.getElementById('ride-extras'); if (!box) return;
+  if (document.activeElement && document.activeElement.id === 'rate-note') return;
+  const j = state.driverJobs.find(x => x.id === state.activeRideId);
+  if (!j) { box.innerHTML = ''; return; }
+  let h = `<div class="bg-slate-50 border border-slate-100 rounded-xl p-3 text-xs space-y-1"><p>📍 Pickup: <b>${esc2(j.pickup)}</b></p><p>🏁 Destination: <b>${esc2(j.dest)}</b></p>` +
+    (j.startedAt ? `<p class="text-slate-500">Ride started at ${hm(j.startedAt)}</p>` : '') +
+    (j.startedAt && j.endedAt ? `<p class="text-slate-500">Ride ended at ${hm(j.endedAt)} · ${Math.max(1, Math.round((new Date(j.endedAt) - new Date(j.startedAt)) / 60000))} min</p>` : '') + '</div>';
+  if (j.driver && j.status !== 'Completed') h += `<div class="flex flex-wrap gap-2">${j.driverPhone ? `<a href="${tel(j.driverPhone)}" class="${BTN} bg-emerald-600 text-white">📞 Call driver</a>` : '<span class="text-[11px] text-slate-500">The driver has not saved a phone number.</span>'}<a target="_blank" rel="noopener" href="${mapsUrl(null, j.dest)}" class="${BTN} border border-slate-200 text-slate-700">🗺️ View destination</a></div>`;
+  if (j.status === 'Completed') h += j.rating
+    ? `<p class="text-sm font-bold text-slate-800">You rated this ride <span class="text-amber-500">${'★'.repeat(j.rating)}${'☆'.repeat(5 - j.rating)}</span></p>`
+    : `<div class="space-y-2"><p class="text-xs font-bold text-slate-700">Rate your driver</p><div class="flex gap-1">${[1, 2, 3, 4, 5].map(n => `<button onclick="setStars(${n})" aria-label="${n} stars" class="text-3xl leading-none ${n <= pendingStars ? 'text-amber-500' : 'text-slate-300'}">★</button>`).join('')}</div><textarea id="rate-note" oninput="setReview(this.value)" rows="2" maxlength="300" placeholder="Add a comment (optional)" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">${esc2(pendingReview)}</textarea><button onclick="submitRating()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded-xl text-sm">Submit rating</button></div>`;
+  box.innerHTML = h;
+}
+window.submitRating = async () => {
+  if (!pendingStars) return showToast('Tap a star to rate your driver.', 'warning');
+  const { error } = await sb.rpc('arf_rate_ride', { p_ride: state.activeRideId, p_stars: pendingStars, p_review: pendingReview || null });
+  if (error) return showToast(error.message, 'warning');
+  pendingStars = 0; pendingReview = ''; showToast('Thanks for rating your driver!'); await refresh();
+};
+function decorateDriverCards() {
+  const list = document.getElementById('driver-jobs-list'); if (!list || !me) return;
+  [...list.children].forEach((card, i) => {
+    const j = state.driverJobs[i]; if (!j || j.status === 'Completed') return;
+    const mine = j.driverId === me.id; let a = '';
+    if (j.type === 'ride') {
+      if (!mine) a = `<a target="_blank" rel="noopener" href="${mapsUrl(j.pickup, j.dest)}" class="${BTN} border border-slate-200 text-slate-700">🗺️ View route</a>`;
+      else {
+        if (j.customerPhone) a += `<a href="${tel(j.customerPhone)}" class="${BTN} bg-emerald-600 text-white">📞 Call rider</a>`;
+        a += j.status === 'On Trip' ? `<a target="_blank" rel="noopener" href="${mapsUrl(j.pickup, j.dest)}" class="${BTN} border border-slate-200 text-slate-700">🏁 Navigate to destination</a>`
+          : `<a target="_blank" rel="noopener" href="${mapsUrl(null, j.pickup)}" class="${BTN} border border-slate-200 text-slate-700">📍 Navigate to pickup</a>`;
+      }
+    } else if (mine && j.address) a = `<a target="_blank" rel="noopener" href="${mapsUrl(null, j.address)}" class="${BTN} border border-slate-200 text-slate-700">📍 Navigate to customer</a>`;
+    if (a) card.insertAdjacentHTML('beforeend', `<div class="flex flex-wrap gap-2">${a}</div>`);
+  });
+}
+const _rdp = window.renderDriverPortal;
+window.renderDriverPortal = () => { _rdp(); decorateDriverCards(); };
 
 /* ---------- customer: rides ---------- */
 window.confirmRide = async () => {
@@ -945,6 +998,7 @@ window.confirmRide = async () => {
   showToast('Ride requested! Nearby drivers can see it now.'); await refresh();
 };
 window.dismissActiveRide = async () => {
+  pendingStars = 0; pendingReview = '';
   const j = state.driverJobs.find(x => x.id === state.activeRideId);
   if (j && ['Searching Driver', 'Driver Assigned'].includes(j.status)) {
     const { error } = await sb.from('arf_rides').update({ status: 'cancelled' }).eq('id', j.id);
@@ -971,11 +1025,15 @@ window.placeFoodOrder = async () => {
 /* ---------- driver / courier ---------- */
 window.advanceDriverJob = async (id, next) => {
   const job = state.driverJobs.find(j => j.id === id); if (!job) return;
+  if (job.type === 'ride' && next === 'Driver Assigned') {
+    const { error } = await sb.rpc('arf_accept_ride', { p_ride: id });
+    showToast(error ? error.message : 'Ride accepted — call or navigate to the rider.', error ? 'warning' : 'success');
+    return refresh();
+  }
   let q;
   if (job.type === 'ride') {
     const patch = { status: RK[next] };
-    if (next === 'Driver Assigned') Object.assign(patch, { driver_id: me.id, driver_name: me.full_name, driver_plate: me.vehicle_plate });
-    q = sb.from('arf_rides').update(patch).eq('id', id); if (next === 'Driver Assigned') q = q.eq('status', 'searching');
+    q = sb.from('arf_rides').update(patch).eq('id', id);
   } else {
     const patch = next === 'Courier Assigned' ? { status: 'on_the_way', courier_id: me.id } : { status: 'delivered' };
     q = sb.from('arf_food_orders').update(patch).eq('id', id); if (next === 'Courier Assigned') q = q.eq('status', 'ready');
@@ -983,7 +1041,7 @@ window.advanceDriverJob = async (id, next) => {
   const { data, error } = await q.select();
   if (error) showToast(error.message, 'warning');
   else if (!data.length) showToast('Another driver already took this job.', 'warning');
-  else showToast(next === 'Completed' ? `Job completed! +KES ${job.fare} added to earnings.` : `Job updated to: ${next}`);
+  else showToast(next === 'Completed' ? `Ride ended. +KES ${job.fare} added to earnings.` : next === 'On Trip' ? 'Ride started.' : `Job updated to: ${next}`);
   await refresh();
 };
 

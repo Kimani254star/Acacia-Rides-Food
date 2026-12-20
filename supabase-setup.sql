@@ -86,6 +86,53 @@ drop policy if exists arf_adm_ord on arf_food_orders; create policy arf_adm_ord 
 -- To make someone an admin (cannot be done from the app), run this yourself with their email:
 -- update arf_profiles set role = 'admin' where id = (select id from auth.users where email = 'you@example.com');
 
+-- ===== ride calling, start/end times, ratings =====
+alter table arf_rides add column if not exists customer_phone text;
+alter table arf_rides add column if not exists driver_phone text;
+alter table arf_rides add column if not exists started_at timestamptz;
+alter table arf_rides add column if not exists ended_at timestamptz;
+alter table arf_rides add column if not exists rating int check (rating between 1 and 5);
+alter table arf_rides add column if not exists review text;
+alter table arf_rides add column if not exists rated_at timestamptz;
+
+-- Accepting a ride copies the driver's name/plate/phone and the rider's phone server-side (rider phone stays hidden until accepted).
+create or replace function arf_accept_ride(p_ride uuid) returns arf_rides language plpgsql security definer set search_path = public as $$
+declare d arf_profiles; r arf_rides;
+begin
+  select * into d from arf_profiles where id = auth.uid();
+  if d.role is distinct from 'driver' then raise exception 'Only drivers can accept rides'; end if;
+  update arf_rides set status = 'accepted', driver_id = d.id, driver_name = d.full_name, driver_plate = d.vehicle_plate, driver_phone = d.phone,
+    customer_phone = (select phone from arf_profiles where id = arf_rides.customer_id)
+  where id = p_ride and status = 'searching' and driver_id is null returning * into r;
+  if r.id is null then raise exception 'Another driver already took this ride'; end if;
+  return r;
+end $$;
+
+-- Only the rider can rate, only after the ride is completed, only once.
+create or replace function arf_rate_ride(p_ride uuid, p_stars int, p_review text default null) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_stars < 1 or p_stars > 5 then raise exception 'Rating must be 1 to 5'; end if;
+  perform set_config('arf.rate', '1', true);
+  update arf_rides set rating = p_stars, review = nullif(left(p_review, 300), ''), rated_at = now()
+  where id = p_ride and customer_id = auth.uid() and status = 'completed' and rating is null;
+  if not found then raise exception 'This ride cannot be rated'; end if;
+end $$;
+
+-- Guard: ride price/route are locked after booking, ratings only change through arf_rate_ride, start/end times are stamped by the server.
+create or replace function arf_ride_guard() returns trigger language plpgsql as $$
+begin
+  if new.customer_id <> old.customer_id or new.fare <> old.fare or new.destination <> old.destination
+     or new.pickup is distinct from old.pickup or new.vehicle is distinct from old.vehicle or new.payment is distinct from old.payment then
+    raise exception 'Ride details cannot be changed'; end if;
+  if (new.rating is distinct from old.rating or new.review is distinct from old.review) and coalesce(current_setting('arf.rate', true), '') <> '1' then
+    raise exception 'Use the rating button to rate a ride'; end if;
+  if new.status = 'in_progress' and old.status <> 'in_progress' then new.started_at = now(); end if;
+  if new.status = 'completed' and old.status <> 'completed' then new.ended_at = now(); end if;
+  return new;
+end $$;
+drop trigger if exists arf_ride_guard_t on arf_rides;
+create trigger arf_ride_guard_t before update on arf_rides for each row execute function arf_ride_guard();
+
 -- live updates
 do $$ declare t text; begin
   foreach t in array array['arf_rides','arf_food_orders','arf_menu_items'] loop

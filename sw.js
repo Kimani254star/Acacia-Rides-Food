@@ -1,5 +1,5 @@
 // Acacia Rides & Food service worker: app shell works offline; live data always comes from Supabase.
-const CACHE = 'acacia-rides-v2';
+const CACHE = 'acacia-rides-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'scripts.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
