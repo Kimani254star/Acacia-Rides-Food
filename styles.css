@@ -18,3 +18,33 @@
       to { transform: translateY(0); opacity: 1; }
     }
     .toast-in { animation: toastIn 0.25s ease-out forwards; }
+
+/* ===================== DARK MODE ===================== */
+html.dark { color-scheme: dark; }
+html.dark body { background: #0b1220; color: #e2e8f0; }
+html.dark [class~="bg-white"] { background-color: #111827; }
+html.dark [class~="bg-slate-50"], html.dark [class~="bg-slate-50/70"], html.dark [class~="bg-slate-100"] { background-color: #1e293b; }
+html.dark [class~="bg-slate-200"] { background-color: #334155; }
+html.dark [class~="bg-emerald-50"], html.dark [class~="bg-emerald-50/60"], html.dark [class~="bg-emerald-50/70"], html.dark [class~="bg-emerald-100"] { background-color: rgba(16,185,129,.16); }
+html.dark [class~="bg-amber-50"], html.dark [class~="bg-amber-100"] { background-color: rgba(245,158,11,.16); }
+html.dark [class~="bg-red-50"], html.dark [class~="bg-red-100"] { background-color: rgba(239,68,68,.16); }
+html.dark [class~="border-slate-100"], html.dark [class~="border-slate-200"] { border-color: #334155; }
+html.dark [class~="border-emerald-100"], html.dark [class~="border-emerald-200"] { border-color: rgba(16,185,129,.35); }
+html.dark [class~="border-amber-200"] { border-color: rgba(245,158,11,.35); }
+html.dark [class~="text-slate-900"], html.dark [class~="text-slate-800"] { color: #f1f5f9; }
+html.dark [class~="text-slate-700"], html.dark [class~="text-slate-600"] { color: #cbd5e1; }
+html.dark [class~="text-slate-500"] { color: #94a3b8; }
+html.dark [class~="text-emerald-600"], html.dark [class~="text-emerald-700"], html.dark [class~="text-emerald-800"] { color: #6ee7b7; }
+html.dark [class~="text-amber-700"], html.dark [class~="text-amber-800"] { color: #fcd34d; }
+html.dark [class~="text-red-500"], html.dark [class~="text-red-700"] { color: #fca5a5; }
+/* keep dark text on bright amber badges/buttons and white text on solid buttons */
+html.dark [class~="bg-amber-400"], html.dark [class~="bg-amber-500"] { color: #0f172a; }
+html.dark [class~="bg-emerald-600"], html.dark [class~="bg-blue-600"], html.dark [class~="bg-indigo-600"] { color: #fff; }
+html.dark input, html.dark select, html.dark textarea { color: #f1f5f9; }
+html.dark input::placeholder { color: #64748b; }
+html.dark option { background: #111827; color: #e2e8f0; }
+html.dark ::-webkit-scrollbar-track { background: #0f172a; }
+html.dark ::-webkit-scrollbar-thumb { background: #475569; }
+html.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.9); }
+html.dark .leaflet-container { background: #1e293b; }
+html.dark .leaflet-popup-content-wrapper, html.dark .leaflet-popup-tip { background: #111827; color: #e2e8f0; }

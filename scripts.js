@@ -1040,3 +1040,17 @@ document.addEventListener('click', async e => {
 });
 window.addEventListener('appinstalled', () => document.getElementById('install-btn').classList.add('hidden'));
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+
+/* ---------- dark mode ---------- */
+function syncThemeBtn() {
+  const dark = document.documentElement.classList.contains('dark'), b = document.getElementById('theme-btn');
+  if (b) b.textContent = dark ? '☀' : '☾';
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#064e3b' : '#059669';
+}
+window.toggleTheme = () => {
+  const dark = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('arf-theme', dark ? 'dark' : 'light'); } catch (e) {}
+  syncThemeBtn();
+};
+window.addEventListener('DOMContentLoaded', syncThemeBtn);

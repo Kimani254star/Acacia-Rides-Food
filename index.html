@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#059669">
+  <script>try{var t=localStorage.getItem('arf-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}</script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Acacia Rides">
   <link rel="manifest" href="manifest.webmanifest">
@@ -166,6 +167,7 @@
           </button>
         </nav>
 
+        <button id="theme-btn" onclick="toggleTheme()" aria-label="Toggle dark mode" title="Dark / light mode" class="bg-emerald-700/80 hover:bg-emerald-800 text-white w-9 h-9 rounded-xl text-base font-bold">☾</button>
         <button id="install-btn" class="hidden bg-emerald-800 hover:bg-emerald-900 text-white px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap">Install app</button>
         <button onclick="openLoginModal()" id="header-login-btn"
           class="bg-white text-emerald-700 hover:bg-emerald-50 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition whitespace-nowrap">
