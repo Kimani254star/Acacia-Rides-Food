@@ -1,0 +1,20 @@
+:root { --app-font: 'Poppins', sans-serif; }
+    body { font-family: var(--app-font); transition: font-family 0.2s ease; }
+    .leaflet-container { z-index: 10; font-family: var(--app-font); }
+    /* Smooth custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    /* Pulse animation for searching state */
+    @keyframes softPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .animate-soft-pulse { animation: softPulse 1.6s ease-in-out infinite; }
+    /* Toast slide-in */
+    @keyframes toastIn {
+      from { transform: translateY(16px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .toast-in { animation: toastIn 0.25s ease-out forwards; }
