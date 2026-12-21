@@ -1,5 +1,8 @@
 -- Optional: fill the Food tab right now. Replace the email with your restaurant account's email, then run in the Supabase SQL Editor.
 -- (The account must have signed up once as a "Restaurant" so its profile exists.)
+-- Needs upgrade-1 (adds this column). Safe if it already exists:
+alter table arf_profiles add column if not exists approved boolean not null default true;
+
 update arf_profiles set approved = true, role = 'restaurant', restaurant_name = coalesce(restaurant_name, 'Acacia Kitchen')
   where id = (select id from auth.users where email = 'restaurant@example.com');
 
