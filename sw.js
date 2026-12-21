@@ -1,5 +1,5 @@
 // Acacia Rides & Food service worker: app shell + CDN libraries work offline; live data always comes from Supabase.
-const CACHE = 'acacia-rides-v4';
+const CACHE = 'acacia-rides-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'scripts.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const LIBS = [
   'https://cdn.tailwindcss.com',

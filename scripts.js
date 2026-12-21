@@ -879,7 +879,7 @@ async function startSession(user) {
   await refresh();
   if (chan) sb.removeChannel(chan);
   chan = sb.channel('arf-live');
-  ['arf_rides', 'arf_food_orders', 'arf_menu_items'].forEach(t =>
+  ['arf_rides', 'arf_food_orders', 'arf_menu_items', 'arf_alerts'].forEach(t =>
     chan.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 250); }));
   chan.subscribe();
 }
@@ -895,6 +895,7 @@ async function refresh() {
   const [r, o, m, pr] = await Promise.all([q('arf_rides'), q('arf_food_orders'), q('arf_menu_items'),
     me.role === 'admin' ? sb.from('arf_profiles').select('*').in('role', ['driver', 'restaurant']).order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] })]);
   state.profiles = pr.data || [];
+  state.rawRides = r.data || []; state.rawOrders = o.data || [];
   const R = r.data || [], O = o.data || [], M = m.data || [], role = me.role;
 
   state.menuItems = M.filter(i => role !== 'restaurant' || i.restaurant_id === me.id).map(i => ({
@@ -904,7 +905,7 @@ async function refresh() {
   const jobs = R.filter(x => x.status !== 'cancelled').map(x => ({
     id: x.id, code: code('R', x.id), type: 'ride', title: `${x.pickup} → ${x.destination}`, vehicle: x.vehicle, fare: +x.fare, payment: x.payment,
     customer: x.customer_name || 'Customer', status: RS[x.status], driver: x.driver_name, plate: x.driver_plate, driverId: x.driver_id, at: x.created_at,
-    pickup: x.pickup, dest: x.destination, driverPhone: x.driver_phone, customerPhone: x.customer_phone, startedAt: x.started_at, endedAt: x.ended_at, rating: x.rating, review: x.review, driverLat: x.driver_lat, driverLng: x.driver_lng, locAt: x.driver_loc_at }));
+    pickup: x.pickup, dest: x.destination, driverPhone: x.driver_phone, customerPhone: x.customer_phone, startedAt: x.started_at, endedAt: x.ended_at, rating: x.rating, review: x.review, driverLat: x.driver_lat, driverLng: x.driver_lng, locAt: x.driver_loc_at, tip: +x.tip || 0, discount: +x.discount || 0, promo: x.promo_code, baseFare: +x.base_fare || +x.fare }));
   if (role === 'driver' || role === 'admin') O.filter(x => FOOD_JOB[x.status]).forEach(x => jobs.push({
     id: x.id, code: code('F', x.id), type: 'food', title: `${x.restaurant_name} → ${x.address || 'Customer'}`,
     details: x.items.map(i => `${i.qty}x ${i.name}`).join(', '), fare: +x.delivery_fee, payment: x.payment,
@@ -915,7 +916,7 @@ async function refresh() {
     items: x.items, total: +x.total, payment: x.payment, status: OS[x.status], customerId: x.customer_id, restaurant: x.restaurant_name, courierName: x.courier_name, courierPhone: x.courier_phone }));
 
   const done = jobs.filter(j => j.status === 'Completed' && (role === 'admin' || j.driverId === me.id));
-  state.driverEarnings = done.reduce((s, j) => s + j.fare, 0); state.driverCompletedTrips = done.length;
+  state.driverEarnings = done.reduce((s, j) => s + j.fare + (j.tip || 0), 0); state.driverCompletedTrips = done.length;
 
   const mineRide = role === 'customer' ? jobs.find(j => j.type === 'ride' && !dismissedRides.has(j.id)) : null;
   state.activeRideId = mineRide ? mineRide.id : null;
@@ -997,9 +998,9 @@ window.confirmRide = async () => {
   if (!destination) return showToast('Please enter or select a destination first.', 'warning');
   const v = state.vehicles.find(x => x.id === state.selectedVehicleId), dist = getEstimatedDistance();
   const { data, error } = await sb.from('arf_rides').insert({ customer_id: me.id, customer_name: me.full_name, pickup, destination,
-    vehicle: v.name, distance_km: dist, fare: calculateFare(v, dist), payment: document.getElementById('ride-payment-method').value }).select().single();
+    vehicle: v.name, distance_km: dist, fare: calculateFare(v, dist), payment: document.getElementById('ride-payment-method').value, promo_code: (document.getElementById('promo-code') || {}).value || null }).select().single();
   if (error) return showToast(error.message, 'warning');
-  showToast('Ride requested! Nearby drivers can see it now.'); await refresh();
+  showToast('Ride requested! Nearby drivers can see it now.'); promoState = null; const pc = document.getElementById('promo-code'); if (pc) pc.value = ''; const pm = document.getElementById('promo-msg'); if (pm) pm.textContent = ''; await refresh();
 };
 window.dismissActiveRide = async () => {
   pendingStars = 0; pendingReview = '';
@@ -1032,6 +1033,13 @@ window.advanceDriverJob = async (id, next) => {
   if (job.type === 'ride' && next === 'Driver Assigned') {
     const { error } = await sb.rpc('arf_accept_ride', { p_ride: id });
     showToast(error ? error.message : 'Ride accepted — call or navigate to the rider.', error ? 'warning' : 'success');
+    return refresh();
+  }
+  if (job.type === 'ride' && next === 'On Trip') {
+    const pin = prompt('Ask the rider for their 4-digit trip PIN:'); if (pin === null) return;
+    const { data: res, error: pe } = await sb.rpc('arf_start_ride', { p_ride: id, p_pin: pin });
+    const msg = { ok: 'Ride started.', wrong: 'Wrong PIN. Ask the rider to check their app.', locked: 'Too many wrong PINs. Contact Acacia support.', notready: 'This ride is not ready to start.' };
+    showToast(pe ? pe.message : msg[res] || 'Could not start the ride.', !pe && res === 'ok' ? 'success' : 'warning');
     return refresh();
   }
   let q;
@@ -1134,7 +1142,7 @@ window.addEventListener('offline', () => showBar('net-bar', "You're offline. Boo
 window.addEventListener('online', () => { const b = document.getElementById('net-bar'); if (b) b.remove(); showToast('Back online.'); refresh(); });
 
 function liveExtras() {
-  approvalBanner(); ensureProfileUI(); trackDriverMarker(); locationSharing(); foodExtras(); renderAdminUsers();
+  approvalBanner(); ensureProfileUI(); trackDriverMarker(); locationSharing(); foodExtras(); renderAdminUsers(); boltExtras();
   const j = state.driverJobs.find(x => x.id === state.activeRideId), box = document.getElementById('ride-extras');
   if (box && j && j.driverLat != null && LIVE.includes(j.status) && j.locAt)
     box.insertAdjacentHTML('beforeend', `<p class="text-[11px] text-slate-500">📡 Driver location shown on the map · updated ${hm(j.locAt)}</p>`);
@@ -1247,3 +1255,134 @@ window.saveProfile = async () => {
   document.getElementById('driver-kpi-vehicle').textContent = me.vehicle_plate || '—';
   document.getElementById('restaurant-name-label').textContent = me.restaurant_name || me.full_name;
 };
+
+
+/* ---------- upgrade 2: Bolt-style features ---------- */
+let promoState = null;
+
+/* saved places + promo code field on the booking card (added once) */
+function bookingExtras() {
+  const dest = document.getElementById('ride-destination'); if (!dest || document.getElementById('saved-places')) return;
+  const row = document.createElement('div'); row.id = 'saved-places'; row.className = 'flex flex-wrap gap-2 mt-2';
+  dest.closest('div.relative').insertAdjacentElement('afterend', row); renderSavedPlaces();
+  const pay = document.getElementById('ride-payment-method').parentElement;
+  pay.insertAdjacentHTML('beforebegin', `<div class="space-y-1.5"><label class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Promo code</label>
+    <div class="flex gap-2"><input id="promo-code" maxlength="20" placeholder="e.g. WELCOME20" class="flex-1 uppercase px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"><button type="button" onclick="applyPromo()" class="${BTN} bg-slate-100 text-slate-700">Apply</button></div>
+    <p id="promo-msg" class="text-[11px] text-emerald-700 font-semibold"></p></div>`);
+}
+const SP_KEY = 'arf-places';
+const getPlaces = () => { try { return JSON.parse(localStorage.getItem(SP_KEY)) || {}; } catch (e) { return {}; } };
+function renderSavedPlaces() {
+  const row = document.getElementById('saved-places'); if (!row) return; const P = getPlaces();
+  const chip = (k, icon) => P[k]
+    ? `<span class="inline-flex rounded-full border border-slate-200 text-xs font-semibold overflow-hidden"><button type="button" onclick="usePlace('${k}')" class="px-3 py-1.5 bg-slate-50 text-slate-700">${icon} ${k}: ${esc2(P[k].slice(0, 18))}</button><button type="button" onclick="clearPlace('${k}')" aria-label="Remove ${k}" class="px-2 bg-slate-50 text-slate-400">×</button></span>`
+    : `<button type="button" onclick="savePlace('${k}')" class="px-3 py-1.5 rounded-full border border-dashed border-slate-300 text-xs font-semibold text-slate-500">${icon} Set ${k}</button>`;
+  row.innerHTML = chip('Home', '🏠') + chip('Work', '💼');
+}
+window.savePlace = k => {
+  const v = (document.getElementById('ride-destination').value || '').trim() || (prompt(`Type your ${k} address:`) || '').trim(); if (!v) return;
+  const P = getPlaces(); P[k] = v; try { localStorage.setItem(SP_KEY, JSON.stringify(P)); } catch (e) {} renderSavedPlaces(); showToast(`${k} saved.`);
+};
+window.usePlace = k => { const v = getPlaces()[k]; if (v) { document.getElementById('ride-destination').value = v; updateRideFares(); } };
+window.clearPlace = k => { const P = getPlaces(); delete P[k]; try { localStorage.setItem(SP_KEY, JSON.stringify(P)); } catch (e) {} renderSavedPlaces(); };
+
+window.applyPromo = async () => {
+  const code = (document.getElementById('promo-code').value || '').trim(), msg = document.getElementById('promo-msg');
+  if (!code) { promoState = null; msg.textContent = ''; return; }
+  const { data, error } = await sb.rpc('arf_check_promo', { p_code: code });
+  if (error || !data || !data.ok) { promoState = null; msg.className = 'text-[11px] text-red-600 font-semibold'; msg.textContent = error ? error.message : data.message; return; }
+  promoState = data; msg.className = 'text-[11px] text-emerald-700 font-semibold';
+  msg.textContent = `${data.code} applied: ${data.percent}% off, up to KES ${data.max}. Discount is taken from your fare when you book.`;
+};
+
+/* everything that depends on the active ride / history, redrawn on each refresh */
+function boltExtras() {
+  if (me && me.role === 'customer') { bookingExtras(); renderHistory(); }
+  const j = state.driverJobs.find(x => x.id === state.activeRideId), box = document.getElementById('ride-extras');
+  if (!box || !j || !me || me.role !== 'customer') return;
+  if (document.activeElement && document.activeElement.id === 'rate-note') return;
+  const meta = document.getElementById('ride-tracker-meta');
+  if (meta && j.discount) meta.textContent = `${j.vehicle} • KES ${j.fare - j.discount} (KES ${j.discount} promo off) • ${j.payment}`;
+  let h = '';
+  if (j.status === 'Searching Driver') {
+    const room = Math.floor(j.baseFare * 1.5 - j.fare);
+    h += `<div class="flex flex-wrap items-center gap-2 text-xs"><span class="text-slate-500">No driver yet?</span>${room >= 20 ? `<button onclick="raiseFare(20)" class="${BTN} bg-amber-400 text-slate-900">Raise fare +KES 20</button>` : '<span class="text-slate-400">Fare is at its maximum.</span>'}</div>`;
+  }
+  if (['Driver Assigned', 'Arriving'].includes(j.status) && state.pin) h += `<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-center"><p class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Your trip PIN</p><p class="text-3xl font-black tracking-[.4em] text-emerald-800">${esc2(state.pin)}</p><p class="text-[11px] text-slate-500">Tell this to your driver when you are in the vehicle.</p></div>`;
+  if (LIVE.includes(j.status)) h += `<div class="flex flex-wrap gap-2"><button onclick="shareTrip()" class="${BTN} border border-slate-200 text-slate-700">🔗 Share trip</button><button onclick="openSafety()" class="${BTN} border border-red-200 text-red-600">🆘 Safety</button></div>`;
+  if (j.status === 'Completed' && j.rating && !j.tip) h += `<div class="space-y-1"><p class="text-xs font-bold text-slate-700">Add a tip for your driver?</p><div class="flex gap-2">${[20, 50, 100].map(n => `<button onclick="tipDriver(${n})" class="${BTN} border border-emerald-200 text-emerald-700">KES ${n}</button>`).join('')}</div></div>`;
+  if (j.status === 'Completed' && j.tip) h += `<p class="text-xs text-slate-500">You tipped KES ${j.tip}. Thank you!</p>`;
+  if (h) box.insertAdjacentHTML('beforeend', `<div class="space-y-2">${h}</div>`);
+  if (['Driver Assigned', 'Arriving'].includes(j.status) && !state.pin && !state.pinLoading) {
+    state.pinLoading = true;
+    sb.from('arf_ride_pins').select('pin').eq('ride_id', j.id).maybeSingle().then(({ data }) => { state.pinLoading = false; if (data) { state.pin = data.pin; boltExtras(); } });
+  }
+  if (!['Driver Assigned', 'Arriving'].includes(j.status)) state.pin = null;
+}
+window.raiseFare = async n => {
+  const { error } = await sb.rpc('arf_raise_fare', { p_ride: state.activeRideId, p_extra: n });
+  showToast(error ? error.message : `Fare raised by KES ${n}. Drivers see the higher price.`, error ? 'warning' : 'success'); await refresh();
+};
+window.tipDriver = async n => {
+  const { error } = await sb.rpc('arf_tip_ride', { p_ride: state.activeRideId, p_amount: n });
+  showToast(error ? error.message : 'Tip sent. Thank you!', error ? 'warning' : 'success'); await refresh();
+};
+window.shareTrip = async () => {
+  const j = state.driverJobs.find(x => x.id === state.activeRideId); if (!j) return;
+  const text = `I'm on an Acacia Rides trip from ${j.pickup} to ${j.dest}. Driver: ${j.driver || 'pending'}${j.plate ? ' (' + j.plate + ')' : ''}${j.driverPhone ? ', ' + j.driverPhone : ''}. Route: ${mapsUrl(j.pickup, j.dest)}`;
+  try { if (navigator.share) return await navigator.share({ title: 'My trip', text }); } catch (e) { return; }
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+};
+window.openSafety = () => {
+  let m = document.getElementById('safety-modal'); if (m) m.remove();
+  m = document.createElement('div'); m.id = 'safety-modal'; m.className = 'fixed inset-0 z-[125] bg-slate-950/60 flex items-center justify-center p-4';
+  m.innerHTML = `<div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-3"><h2 class="text-base font-bold text-slate-900">Safety</h2>
+    <a href="tel:999" class="${BTN} w-full justify-center bg-red-600 text-white">📞 Call emergency services (999)</a>
+    <button onclick="sendSOS()" class="${BTN} w-full justify-center border border-red-200 text-red-600">🚨 Alert Acacia with my location</button>
+    <button onclick="shareTrip()" class="${BTN} w-full justify-center border border-slate-200 text-slate-700">🔗 Share trip with a friend</button>
+    <button onclick="document.getElementById('safety-modal').remove()" class="${BTN} w-full justify-center text-slate-500">Close</button></div>`;
+  document.body.appendChild(m);
+};
+window.sendSOS = () => {
+  const send = (lat, lng) => sb.rpc('arf_send_sos', { p_ride: state.activeRideId, p_lat: lat, p_lng: lng }).then(({ error }) => {
+    showToast(error ? error.message : 'Alert sent to Acacia. If you are in danger, call 999 now.', error ? 'warning' : 'success'); const m = document.getElementById('safety-modal'); if (m) m.remove(); });
+  if (!navigator.geolocation) return send(null, null);
+  navigator.geolocation.getCurrentPosition(p => send(p.coords.latitude, p.coords.longitude), () => send(null, null), { timeout: 8000, maximumAge: 15000 });
+};
+
+/* history with Ride again / Order again */
+function renderHistory() {
+  const anchor = document.getElementById('active-ride-tracker'); if (!anchor) return;
+  let box = document.getElementById('history-card');
+  if (!box) { box = document.createElement('div'); box.id = 'history-card'; box.className = 'bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-2'; anchor.insertAdjacentElement('afterend', box); }
+  const rides = (state.rawRides || []).filter(x => x.customer_id === me.id && ['completed', 'cancelled'].includes(x.status)).map(x => ({ t: x.created_at, k: 'ride', x }));
+  const orders = (state.rawOrders || []).filter(x => x.customer_id === me.id && ['delivered', 'cancelled'].includes(x.status)).map(x => ({ t: x.created_at, k: 'food', x }));
+  const all = [...rides, ...orders].sort((a, b) => b.t.localeCompare(a.t)).slice(0, 8);
+  const d = iso => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  box.innerHTML = `<h2 class="text-sm font-bold text-slate-900">Recent trips &amp; orders</h2>` + (all.map(({ k, x }) => k === 'ride'
+    ? `<div class="flex items-center justify-between gap-2 text-xs py-2 border-t border-slate-100"><span>🚗 <b>${esc2(x.destination)}</b><br><span class="text-slate-500">${d(x.created_at)} · KES ${x.fare - (+x.discount || 0)} · ${x.status === 'completed' ? 'Completed' : 'Cancelled'}${x.rating ? ' · ' + '★'.repeat(x.rating) : ''}</span></span><button onclick="rideAgain('${x.id}')" class="${BTN} border border-slate-200 text-slate-700">Ride again</button></div>`
+    : `<div class="flex items-center justify-between gap-2 text-xs py-2 border-t border-slate-100"><span>🍔 <b>${esc2(x.restaurant_name)}</b><br><span class="text-slate-500">${d(x.created_at)} · KES ${x.total} · ${x.status === 'delivered' ? 'Delivered' : 'Cancelled'}</span></span><button onclick="orderAgain('${x.id}')" class="${BTN} border border-slate-200 text-slate-700">Order again</button></div>`).join('') || '<p class="text-xs text-slate-400">Your finished trips and orders will show here.</p>');
+}
+window.rideAgain = id => {
+  const x = (state.rawRides || []).find(r => r.id === id); if (!x) return;
+  document.getElementById('ride-pickup').value = x.pickup || ''; document.getElementById('ride-destination').value = x.destination; updateRideFares();
+  window.scrollTo({ top: 0, behavior: 'smooth' }); showToast('Trip filled in. Pick a vehicle and confirm.');
+};
+window.orderAgain = id => {
+  const x = (state.rawOrders || []).find(o => o.id === id); if (!x) return; let added = 0, skipped = 0; state.cart = [];
+  x.items.forEach(i => { const m = state.menuItems.find(mm => mm.id === i.id); if (m && m.available) { state.cart.push({ id: m.id, name: m.name, price: m.price, qty: i.qty }); added++; } else skipped++; });
+  renderCart(); showToast(added ? `${added} item(s) added to your cart${skipped ? `, ${skipped} no longer available` : ''}.` : 'Those dishes are no longer available.', added ? 'success' : 'warning');
+  if (added) window.switchCustomerTab && window.switchCustomerTab('food');
+};
+
+/* admin: SOS alerts at the top of the admin view */
+const _rad = window.renderAdminDashboard;
+window.renderAdminDashboard = () => { _rad(); renderAlerts(); };
+async function renderAlerts() {
+  if (!me || me.role !== 'admin') return;
+  const { data } = await sb.from('arf_alerts').select('*').eq('resolved', false).order('created_at', { ascending: false });
+  let box = document.getElementById('admin-alerts');
+  if (!box) { box = document.createElement('div'); box.id = 'admin-alerts'; document.getElementById('view-admin').prepend(box); }
+  box.innerHTML = (data || []).map(a => `<div class="bg-red-50 border border-red-300 text-red-800 rounded-2xl p-4 mb-3 flex flex-wrap items-center justify-between gap-2 text-xs"><span>🚨 <b>SOS</b> from <b>${esc2(a.user_name || 'a rider')}</b>${a.phone ? ` · <a class="underline" href="${tel(a.phone)}">${esc2(a.phone)}</a>` : ''} · ${hm(a.created_at)}${a.lat != null ? ` · <a class="underline" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.lat},${a.lng}">View location</a>` : ''}</span><button onclick="resolveAlert('${a.id}')" class="${BTN} bg-red-600 text-white">Mark handled</button></div>`).join('');
+}
+window.resolveAlert = async id => { const { error } = await sb.rpc('arf_resolve_alert', { p_alert: id }); if (error) showToast(error.message, 'warning'); renderAlerts(); };
