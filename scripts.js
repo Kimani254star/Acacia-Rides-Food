@@ -192,7 +192,7 @@
     // =========================================================================
     // 4. LEAFLET MAP SETUP (CENTERED ON KANYARIRI / NAIROBI)
     // =========================================================================
-    let map;
+    let map, demoLayer, driverMarker;
     function initMap() {
       const kanyariri = [-1.2585, 36.7335];
       map = L.map('map').setView(kanyariri, 13);
@@ -217,6 +217,7 @@
         { coords: [-1.2645, 36.7420], label: '🚙 David K. — Comfort XL (6 min away)' }
       ];
 
+      demoLayer = L.layerGroup().addTo(map);
       drivers.forEach(d => {
         L.circleMarker(d.coords, {
           radius: 8,
@@ -225,7 +226,7 @@
           weight: 2,
           opacity: 1,
           fillOpacity: 0.95
-        }).addTo(map).bindPopup(`<div class="text-xs font-semibold">${d.label}</div>`);
+        }).addTo(demoLayer).bindPopup(`<div class="text-xs font-semibold">${d.label}</div>`);
       });
     }
 
@@ -891,7 +892,9 @@ window.switchRole = role => { if (!me || !ALLOWED[me.role].includes(role)) retur
 async function refresh() {
   if (!me) return;
   const q = t => sb.from(t).select('*').order('created_at', { ascending: false }).limit(200);
-  const [r, o, m] = await Promise.all([q('arf_rides'), q('arf_food_orders'), q('arf_menu_items')]);
+  const [r, o, m, pr] = await Promise.all([q('arf_rides'), q('arf_food_orders'), q('arf_menu_items'),
+    me.role === 'admin' ? sb.from('arf_profiles').select('*').in('role', ['driver', 'restaurant']).order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] })]);
+  state.profiles = pr.data || [];
   const R = r.data || [], O = o.data || [], M = m.data || [], role = me.role;
 
   state.menuItems = M.filter(i => role !== 'restaurant' || i.restaurant_id === me.id).map(i => ({
@@ -901,7 +904,7 @@ async function refresh() {
   const jobs = R.filter(x => x.status !== 'cancelled').map(x => ({
     id: x.id, code: code('R', x.id), type: 'ride', title: `${x.pickup} → ${x.destination}`, vehicle: x.vehicle, fare: +x.fare, payment: x.payment,
     customer: x.customer_name || 'Customer', status: RS[x.status], driver: x.driver_name, plate: x.driver_plate, driverId: x.driver_id, at: x.created_at,
-    pickup: x.pickup, dest: x.destination, driverPhone: x.driver_phone, customerPhone: x.customer_phone, startedAt: x.started_at, endedAt: x.ended_at, rating: x.rating, review: x.review }));
+    pickup: x.pickup, dest: x.destination, driverPhone: x.driver_phone, customerPhone: x.customer_phone, startedAt: x.started_at, endedAt: x.ended_at, rating: x.rating, review: x.review, driverLat: x.driver_lat, driverLng: x.driver_lng, locAt: x.driver_loc_at }));
   if (role === 'driver' || role === 'admin') O.filter(x => FOOD_JOB[x.status]).forEach(x => jobs.push({
     id: x.id, code: code('F', x.id), type: 'food', title: `${x.restaurant_name} → ${x.address || 'Customer'}`,
     details: x.items.map(i => `${i.qty}x ${i.name}`).join(', '), fare: +x.delivery_fee, payment: x.payment,
@@ -909,7 +912,7 @@ async function refresh() {
   jobs.sort((a, b) => b.at.localeCompare(a.at));
   state.driverJobs = jobs;
   state.foodOrders = O.filter(x => x.status !== 'cancelled').map(x => ({ id: x.id, code: code('O', x.id), customer: x.customer_name || 'Customer',
-    items: x.items, total: +x.total, payment: x.payment, status: OS[x.status], customerId: x.customer_id, restaurant: x.restaurant_name }));
+    items: x.items, total: +x.total, payment: x.payment, status: OS[x.status], customerId: x.customer_id, restaurant: x.restaurant_name, courierName: x.courier_name, courierPhone: x.courier_phone }));
 
   const done = jobs.filter(j => j.status === 'Completed' && (role === 'admin' || j.driverId === me.id));
   state.driverEarnings = done.reduce((s, j) => s + j.fare, 0); state.driverCompletedTrips = done.length;
@@ -932,7 +935,7 @@ function paint() {
   document.getElementById('active-food-tracker').classList.toggle('hidden', !state.activeFoodOrderId);
   if (state.activeFoodOrderId) renderActiveFoodTracker();
   renderFoodCategories(); renderFoodMenu(); renderCart(); renderDriverPortal(); renderRestaurantDashboard(); renderAdminDashboard(); updateNavBadges();
-  rideExtras();
+  rideExtras(); liveExtras();
   const j = state.driverJobs.find(x => x.id === state.activeRideId), nb = document.getElementById('new-ride-btn');
   if (nb) nb.textContent = j && ['Searching Driver', 'Driver Assigned'].includes(j.status) ? 'Cancel ride' : 'New ride';
   const rated = state.driverJobs.filter(x => x.type === 'ride' && x.driverId === me.id && x.rating), kr = document.getElementById('driver-kpi-rating');
@@ -976,6 +979,7 @@ function decorateDriverCards() {
       if (!mine) a = `<a target="_blank" rel="noopener" href="${mapsUrl(j.pickup, j.dest)}" class="${BTN} border border-slate-200 text-slate-700">🗺️ View route</a>`;
       else {
         if (j.customerPhone) a += `<a href="${tel(j.customerPhone)}" class="${BTN} bg-emerald-600 text-white">📞 Call rider</a>`;
+        if (['Driver Assigned', 'Arriving'].includes(j.status)) a += `<button onclick="releaseRide('${j.id}')" class="${BTN} border border-red-200 text-red-600">Release ride</button>`;
         a += j.status === 'On Trip' ? `<a target="_blank" rel="noopener" href="${mapsUrl(j.pickup, j.dest)}" class="${BTN} border border-slate-200 text-slate-700">🏁 Navigate to destination</a>`
           : `<a target="_blank" rel="noopener" href="${mapsUrl(null, j.pickup)}" class="${BTN} border border-slate-200 text-slate-700">📍 Navigate to pickup</a>`;
       }
@@ -1015,7 +1019,7 @@ window.placeFoodOrder = async () => {
   if (rids.length > 1) return showToast('Please order from one restaurant at a time.', 'warning');
   const first = state.menuItems.find(m => m.id === state.cart[0].id), subtotal = state.cart.reduce((s, i) => s + i.price * i.qty, 0);
   const { error } = await sb.from('arf_food_orders').insert({ customer_id: me.id, customer_name: me.full_name, restaurant_id: first.restaurantId,
-    restaurant_name: first.restaurant, items: state.cart.map(i => ({ name: i.name, price: i.price, qty: i.qty })), subtotal, delivery_fee: DELIVERY_FEE,
+    restaurant_name: first.restaurant, items: state.cart.map(i => ({ id: i.id, name: i.name, price: i.price, qty: i.qty })), subtotal, delivery_fee: DELIVERY_FEE,
     total: subtotal + DELIVERY_FEE, payment: document.getElementById('food-payment-method').value,
     address: document.getElementById('food-address').value.trim() || 'Kanyariri, Kiambu' });
   if (error) return showToast(error.message, 'warning');
@@ -1097,7 +1101,9 @@ document.addEventListener('click', async e => {
   installEvt.prompt(); await installEvt.userChoice; installEvt = null; e.target.classList.add('hidden');
 });
 window.addEventListener('appinstalled', () => document.getElementById('install-btn').classList.add('hidden'));
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').then(reg => {
+  reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showBar('update-bar', 'A new version is ready.', 'Reload', () => location.reload()); }); });
+}).catch(() => {});
 
 
 /* ---------- dark mode ---------- */
@@ -1112,3 +1118,132 @@ window.toggleTheme = () => {
   syncThemeBtn();
 };
 window.addEventListener('DOMContentLoaded', syncThemeBtn);
+
+
+/* ---------- upgrade 1: live location, approvals, profile, courier info, offline notices ---------- */
+const LIVE = ['Driver Assigned', 'Arriving', 'On Trip'];
+function showBar(id, text, btnText, onClick) {
+  let b = document.getElementById(id); if (b) b.remove();
+  b = document.createElement('div'); b.id = id;
+  b.className = 'fixed bottom-3 left-1/2 -translate-x-1/2 z-[130] bg-slate-900 text-white text-xs font-semibold rounded-xl shadow-lg px-4 py-2.5 flex items-center gap-3 max-w-[92vw]';
+  b.innerHTML = `<span>${esc2(text)}</span>` + (btnText ? `<button class="bg-emerald-500 text-white rounded-lg px-2.5 py-1 font-bold">${esc2(btnText)}</button>` : '');
+  if (btnText) b.querySelector('button').onclick = () => { b.remove(); onClick && onClick(); };
+  document.body.appendChild(b);
+}
+window.addEventListener('offline', () => showBar('net-bar', "You're offline. Booking and ordering need internet; the last loaded data stays visible."));
+window.addEventListener('online', () => { const b = document.getElementById('net-bar'); if (b) b.remove(); showToast('Back online.'); refresh(); });
+
+function liveExtras() {
+  approvalBanner(); ensureProfileUI(); trackDriverMarker(); locationSharing(); foodExtras(); renderAdminUsers();
+  const j = state.driverJobs.find(x => x.id === state.activeRideId), box = document.getElementById('ride-extras');
+  if (box && j && j.driverLat != null && LIVE.includes(j.status) && j.locAt)
+    box.insertAdjacentHTML('beforeend', `<p class="text-[11px] text-slate-500">📡 Driver location shown on the map · updated ${hm(j.locAt)}</p>`);
+}
+
+/* customer: real driver marker on the map (demo drivers hidden while a real one is tracked) */
+function trackDriverMarker() {
+  if (!map || !me || me.role !== 'customer') return;
+  const j = state.driverJobs.find(x => x.id === state.activeRideId);
+  if (!j || j.driverLat == null || !LIVE.includes(j.status)) {
+    if (driverMarker) { map.removeLayer(driverMarker); driverMarker = null; }
+    if (demoLayer && !map.hasLayer(demoLayer)) demoLayer.addTo(map);
+    return;
+  }
+  const ll = [j.driverLat, j.driverLng];
+  if (demoLayer && map.hasLayer(demoLayer)) map.removeLayer(demoLayer);
+  if (!driverMarker) {
+    driverMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div style="font-size:26px;line-height:1">🚗</div>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map)
+      .bindPopup(`<div class="text-xs font-semibold">${esc2(j.driver || 'Your driver')}</div>`);
+    map.setView(ll, 15);
+  } else driverMarker.setLatLng(ll);
+}
+
+/* driver: share GPS position every ~10 s while holding an active ride */
+let geoWatch = null, lastSent = 0, sharingRide = null;
+function stopGeo() { if (geoWatch !== null) { navigator.geolocation.clearWatch(geoWatch); geoWatch = null; } sharingRide = null; }
+function locationSharing() {
+  const mine = me && me.role === 'driver' && state.driverOnline ? state.driverJobs.find(j => j.type === 'ride' && j.driverId === me.id && LIVE.includes(j.status)) : null;
+  if (!mine || !navigator.geolocation) return stopGeo();
+  sharingRide = mine.id;
+  if (geoWatch !== null) return;
+  showToast('Sharing your live location with the rider during this trip.');
+  geoWatch = navigator.geolocation.watchPosition(pos => {
+    const now = Date.now(); if (!sharingRide || now - lastSent < 10000) return; lastSent = now;
+    sb.rpc('arf_update_location', { p_ride: sharingRide, p_lat: pos.coords.latitude, p_lng: pos.coords.longitude });
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+window.releaseRide = async id => {
+  if (!confirm('Release this ride so another driver can take it?')) return;
+  const { error } = await sb.rpc('arf_release_ride', { p_ride: id });
+  showToast(error ? error.message : 'Ride released.', error ? 'warning' : 'success'); await refresh();
+};
+
+/* customer: courier details + cancel before the restaurant starts cooking */
+function foodExtras() {
+  const t = document.getElementById('active-food-tracker'); if (!t) return;
+  let box = document.getElementById('food-extras');
+  if (!box) { box = document.createElement('div'); box.id = 'food-extras'; box.className = 'space-y-2'; t.appendChild(box); }
+  const o = state.foodOrders.find(x => x.id === state.activeFoodOrderId); let h = '';
+  if (o && o.courierName && o.status !== 'Delivered') h += `<div class="flex flex-wrap items-center gap-2 text-xs"><span>🛵 Courier: <b>${esc2(o.courierName)}</b></span>${o.courierPhone ? `<a href="${tel(o.courierPhone)}" class="${BTN} bg-emerald-600 text-white">📞 Call courier</a>` : ''}</div>`;
+  if (o && o.status === 'Confirmed') h += `<button onclick="cancelFoodOrder('${o.id}')" class="${BTN} border border-red-200 text-red-600">Cancel order</button>`;
+  box.innerHTML = h;
+}
+window.cancelFoodOrder = async id => {
+  if (!confirm('Cancel this order?')) return;
+  const { data, error } = await sb.from('arf_food_orders').update({ status: 'cancelled' }).eq('id', id).eq('status', 'placed').select();
+  showToast(error ? error.message : data.length ? 'Order cancelled.' : 'The restaurant already started this order.', error || !data.length ? 'warning' : 'success'); await refresh();
+};
+
+/* approvals: drivers and restaurants wait for an admin */
+function approvalBanner() {
+  let b = document.getElementById('approval-banner');
+  if (!me || me.approved !== false) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'approval-banner'; b.className = 'bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold rounded-xl p-3 mb-4'; document.querySelector('main').prepend(b); }
+  b.textContent = `Your ${me.role} account is waiting for approval by Acacia. You can't take jobs or manage a menu until it is approved.`;
+}
+async function recheckApproval() {
+  if (!me || me.approved !== false) return;
+  const { data } = await sb.from('arf_profiles').select('approved').eq('id', me.id).maybeSingle();
+  if (data && data.approved) { me.approved = true; showToast('Your account has been approved!'); approvalBanner(); refresh(); }
+}
+setInterval(recheckApproval, 30000);
+window.setApproval = async (id, ok) => {
+  const { error } = await sb.rpc('arf_set_approval', { p_user: id, p_approved: ok });
+  showToast(error ? error.message : ok ? 'Account approved.' : 'Account suspended.', error ? 'warning' : 'success'); await refresh();
+};
+function renderAdminUsers() {
+  const host = document.getElementById('view-admin'); if (!host || !me || me.role !== 'admin') return;
+  let box = document.getElementById('admin-users');
+  if (!box) { box = document.createElement('div'); box.id = 'admin-users'; box.className = 'bg-white rounded-2xl border border-slate-200 shadow-sm p-5'; host.appendChild(box); }
+  const P = state.profiles || [], pending = P.filter(x => !x.approved).length;
+  box.innerHTML = `<h2 class="text-base font-bold text-slate-900 mb-2">Drivers &amp; restaurants ${pending ? `<span class="ml-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">${pending} waiting</span>` : ''}</h2>` +
+    (P.map(x => `<div class="flex flex-wrap justify-between items-center gap-2 text-xs py-2 border-t border-slate-100"><span>${x.role === 'driver' ? '🚗' : '🍽️'} <b>${esc2(x.full_name)}</b> · ${esc2(x.role === 'driver' ? (x.vehicle_plate || 'no plate') : (x.restaurant_name || 'no name'))} · ${esc2(x.phone || 'no phone')}</span>` +
+      (x.approved ? `<button onclick="setApproval('${x.id}', false)" class="${BTN} border border-red-200 text-red-600">Suspend</button>` : `<button onclick="setApproval('${x.id}', true)" class="${BTN} bg-emerald-600 text-white">Approve</button>`) + '</div>').join('') || '<p class="text-xs text-slate-400">No drivers or restaurants yet.</p>');
+}
+
+/* profile: so drivers can add the phone number riders call */
+function ensureProfileUI() {
+  if (!me || document.getElementById('profile-btn')) return;
+  const hb = document.getElementById('header-login-btn'); if (!hb) return;
+  const b = document.createElement('button'); b.id = 'profile-btn'; b.textContent = 'Profile'; b.className = hb.className; b.onclick = window.openProfile;
+  hb.parentNode.insertBefore(b, hb);
+}
+window.openProfile = () => {
+  let m = document.getElementById('profile-modal'); if (m) m.remove();
+  m = document.createElement('div'); m.id = 'profile-modal'; m.className = 'fixed inset-0 z-[125] bg-slate-950/60 flex items-center justify-center p-4';
+  const f = (id, label, val, ph) => `<label class="block text-xs font-bold text-slate-600">${label}<input id="${id}" value="${esc2(val || '')}" placeholder="${ph || ''}" class="mt-1 w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl font-normal"></label>`;
+  m.innerHTML = `<div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-3"><h2 class="text-base font-bold text-slate-900">Your profile</h2>${f('pf-name', 'Full name', me.full_name)}${f('pf-phone', 'Phone (riders and customers call this)', me.phone, '07XX XXX XXX')}` +
+    (me.role === 'driver' ? f('pf-plate', 'Vehicle plate', me.vehicle_plate) : '') + (me.role === 'restaurant' ? f('pf-rest', 'Restaurant name', me.restaurant_name) : '') +
+    `<div class="flex gap-2 pt-1"><button onclick="document.getElementById('profile-modal').remove()" class="flex-1 ${BTN} justify-center border border-slate-200 text-slate-700">Cancel</button><button onclick="saveProfile()" class="flex-1 ${BTN} justify-center bg-emerald-600 text-white">Save</button></div></div>`;
+  document.body.appendChild(m);
+};
+window.saveProfile = async () => {
+  const g = id => (document.getElementById(id) || {}).value;
+  const { data, error } = await sb.rpc('arf_update_profile', { p_name: g('pf-name'), p_phone: g('pf-phone'), p_plate: g('pf-plate') || null, p_restaurant: g('pf-rest') || null });
+  if (error) return showToast(error.message, 'warning');
+  me = data; document.getElementById('profile-modal').remove(); showToast('Profile saved.');
+  document.getElementById('header-login-btn').textContent = `${me.full_name.split(' ')[0]} · Sign out`;
+  document.getElementById('driver-name-label').textContent = `${me.full_name} • ${me.vehicle_plate || 'No plate set'} • Nairobi / Kanyariri Zone`;
+  document.getElementById('driver-kpi-vehicle').textContent = me.vehicle_plate || '—';
+  document.getElementById('restaurant-name-label').textContent = me.restaurant_name || me.full_name;
+};
