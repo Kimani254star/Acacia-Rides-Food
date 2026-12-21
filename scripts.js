@@ -835,7 +835,7 @@ window.handleLoginSubmit = async e => {
   if (authMode === 'up') {
     const name = document.getElementById('su-name').value.trim();
     if (!name) return showToast('Please enter your full name.', 'warning');
-    res = await sb.auth.signUp({ email, password, options: { data: {
+    res = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, data: {
       full_name: name, phone: document.getElementById('su-phone').value.trim(),
       arf_role: document.getElementById('su-role').value,
       restaurant_name: document.getElementById('su-rest').value.trim(),
@@ -843,8 +843,11 @@ window.handleLoginSubmit = async e => {
   } else {
     res = await sb.auth.signInWithPassword({ email, password });
   }
-  if (res.error) return showToast(res.error.message, 'warning');
-  if (!res.data.session) return showToast('Check your email to confirm your account, then log in.');
+  if (res.error) {
+    if (/not confirmed/i.test(res.error.message)) offerResend(email);
+    return showToast(res.error.message, 'warning');
+  }
+  if (!res.data.session) { offerResend(email); return showToast('Check your email (and spam) to confirm your account, then log in.'); }
   startSession(res.data.session.user);
 };
 window.forgotPassword = async () => {
@@ -1405,3 +1408,12 @@ window.addSampleDishes = async () => {
   const { error } = await sb.from('arf_menu_items').insert(D.map(([name, category, emoji, price, prep_time, description]) => ({ restaurant_id: me.id, restaurant_name: rn, name, category, emoji, price, prep_time, description })));
   showToast(error ? error.message : 'Sample dishes added. Edit prices to match your menu.', error ? 'warning' : 'success'); await refresh();
 };
+
+
+/* email confirmation: resend the link if it never arrived */
+function offerResend(email) {
+  showBar('resend-bar', 'No confirmation email? It can take a few minutes and may land in spam.', 'Resend email', async () => {
+    const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: location.origin + location.pathname } });
+    showToast(error ? error.message : 'Confirmation email sent again.', error ? 'warning' : 'success');
+  });
+}
