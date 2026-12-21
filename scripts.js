@@ -412,7 +412,7 @@
 
       const grid = document.getElementById('food-menu-grid');
       if (filtered.length === 0) {
-        grid.innerHTML = `<div class="sm:col-span-2 bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">No dishes match your search.</div>`;
+        grid.innerHTML = `<div class="sm:col-span-2 bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">${state.menuItems.length ? 'No dishes match your search.' : 'No restaurant has added dishes yet.<br><span class="text-xs">Restaurant owners: sign up as a Restaurant, get approved, then add dishes in the Restaurant tab.</span>'}</div>`;
         return;
       }
 
@@ -1298,6 +1298,7 @@ window.applyPromo = async () => {
 /* everything that depends on the active ride / history, redrawn on each refresh */
 function boltExtras() {
   if (me && me.role === 'customer') { bookingExtras(); renderHistory(); }
+  if (me && me.role === 'restaurant') starterMenu();
   const j = state.driverJobs.find(x => x.id === state.activeRideId), box = document.getElementById('ride-extras');
   if (!box || !j || !me || me.role !== 'customer') return;
   if (document.activeElement && document.activeElement.id === 'rate-note') return;
@@ -1386,3 +1387,21 @@ async function renderAlerts() {
   box.innerHTML = (data || []).map(a => `<div class="bg-red-50 border border-red-300 text-red-800 rounded-2xl p-4 mb-3 flex flex-wrap items-center justify-between gap-2 text-xs"><span>🚨 <b>SOS</b> from <b>${esc2(a.user_name || 'a rider')}</b>${a.phone ? ` · <a class="underline" href="${tel(a.phone)}">${esc2(a.phone)}</a>` : ''} · ${hm(a.created_at)}${a.lat != null ? ` · <a class="underline" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.lat},${a.lng}">View location</a>` : ''}</span><button onclick="resolveAlert('${a.id}')" class="${BTN} bg-red-600 text-white">Mark handled</button></div>`).join('');
 }
 window.resolveAlert = async id => { const { error } = await sb.rpc('arf_resolve_alert', { p_alert: id }); if (error) showToast(error.message, 'warning'); renderAlerts(); };
+
+
+/* restaurant: one-tap starter menu so the food tab is never empty */
+function starterMenu() {
+  const anchor = document.getElementById('dish-name'); if (!anchor || document.getElementById('starter-menu-btn')) return;
+  const b = document.createElement('button'); b.id = 'starter-menu-btn'; b.type = 'button'; b.textContent = '✨ Add sample dishes';
+  b.className = `${BTN} col-span-2 justify-center border border-emerald-200 text-emerald-700`; b.onclick = window.addSampleDishes;
+  anchor.parentElement.insertBefore(b, anchor);
+}
+window.addSampleDishes = async () => {
+  if (me.approved === false) return showToast('Your restaurant account must be approved first.', 'warning');
+  const rn = me.restaurant_name || me.full_name;
+  const D = [['Nyama Choma (500g)', 'Grill', '🍖', 850, '25-35 min', 'Roast goat with kachumbari and ugali'], ['Chicken Pilau', 'Swahili', '🍛', 450, '15-25 min', 'Spiced rice with tender chicken'],
+    ['Ugali Sukuma', 'Swahili', '🥬', 250, '10-15 min', 'Ugali with sautéed sukuma wiki'], ['Chips Kuku', 'Grill', '🍗', 600, '20-30 min', 'Fried chicken and crispy chips'],
+    ['Beef Burger', 'Burgers', '🍔', 550, '15-20 min', 'Grilled beef patty, cheese, fries'], ['Fresh Passion Juice', 'Drinks', '🥤', 150, '5 min', 'Freshly squeezed, chilled'], ['Soda 500ml', 'Drinks', '🥤', 80, '2 min', 'Assorted sodas']];
+  const { error } = await sb.from('arf_menu_items').insert(D.map(([name, category, emoji, price, prep_time, description]) => ({ restaurant_id: me.id, restaurant_name: rn, name, category, emoji, price, prep_time, description })));
+  showToast(error ? error.message : 'Sample dishes added. Edit prices to match your menu.', error ? 'warning' : 'success'); await refresh();
+};
