@@ -80,3 +80,32 @@ html body :is(h1,h2,h3,.shop-h){font-family:'Cormorant Garamond',Georgia,serif!i
 html:not(.dark){--card:#fff;--line:#e6dcd3;--ink:#241a17;--mute:#6f625c;--wine:#f3e3d3}
 html:not(.dark) .pic{background:#f4ede6}
 .shop-side{min-width:0}
+@media(min-width:700px){
+  #portal-section.seller>div{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:20px;align-items:start}
+  #portal-section.seller #portal-sidebar{grid-column:2;grid-row:1;position:sticky;top:80px}
+  #portal-section.seller #portal-workspace{grid-column:1;grid-row:1}
+}
+/* cellar-style Food and Clothes pages */
+.cv{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;color:var(--ink)}
+.cv-side{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:8px;align-content:start}
+.cv-side h2{font-size:24px;font-weight:700}.cv-side label{display:grid;gap:6px;font-size:13px}
+.cv-side .side-title button{float:right;text-decoration:underline;text-transform:none;letter-spacing:0}
+.cv input[type=range]{width:100%;accent-color:var(--gold)}
+.cv select,.cv-bar>*{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:9px 12px;font-size:13px}
+.cv-menu{display:grid;gap:4px}.cv-nav{display:flex;justify-content:space-between;padding:10px 12px;border-radius:12px;font-size:14px;font-weight:600;text-align:left}
+.cv-nav.on{background:var(--wine);border:1px solid var(--line)}
+.cv-promo{background:var(--wine);border:1px solid var(--gold);border-radius:12px;padding:12px;font-size:12px}
+.cv-main{display:grid;gap:14px;min-width:0;align-content:start}.cv-bar{display:flex;flex-wrap:wrap;gap:8px}.cv-search{flex:1;min-width:180px}
+.cv-chips{display:flex;flex-wrap:wrap;gap:8px}
+.cv-head h1{font-size:36px;font-weight:700;display:inline;margin-right:12px}.cv-head p{color:var(--mute);font-size:13px}
+.cv-total{font-size:12px;font-weight:700;background:var(--wine);border-radius:999px;padding:4px 12px}
+.cv-grid{display:grid;gap:24px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.cv-grid.list{grid-template-columns:1fr}.cv-grid.list .item{display:grid;grid-template-columns:130px 1fr}.cv-grid.list .pic{height:100%}.cv-grid.list :is(.badge,.tag){display:none}
+.cv .pic{height:240px}
+.badge{position:absolute;left:12px;top:12px;max-width:70%;padding:4px 12px;border-radius:999px;background:var(--gold);color:#1b1010;font-size:12px;font-weight:700}
+.heart{position:absolute;right:12px;top:12px;width:36px;height:36px;border-radius:50%;background:#0009;color:#fff;font-size:18px}
+.info small{color:var(--gold);font-weight:700;font-size:11px;text-transform:uppercase}
+.pill{justify-self:start;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12px}
+.step{display:flex;align-items:center;gap:14px;border:1px solid var(--gold);border-radius:12px;padding:4px}.step button{background:none;color:var(--ink);font-size:16px}
+@media(min-width:900px){.cv{grid-template-columns:250px minmax(0,1fr)}.cv-side{position:sticky;top:80px}}
+@media(max-width:899px){.cv-side{order:2}}

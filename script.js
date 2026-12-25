@@ -200,6 +200,7 @@
       document.getElementById('food-section').classList.toggle('hidden', mode !== 'food');
       document.getElementById('clothes-section').classList.toggle('hidden', mode !== 'clothes');
       if (mode === 'clothes') renderShop();
+      if (mode === 'food') renderRestaurants();
       document.getElementById('admin-section').classList.toggle('hidden', mode !== 'admin');
       document.getElementById('portal-section').classList.toggle('hidden', mode !== 'portal');
       if (mode === 'ride') setTimeout(() => realMap && realMap.invalidateSize(), 120);
@@ -261,6 +262,7 @@
 
     function renderPortal() {
       const role = currentUser.role;
+      document.getElementById('portal-section').classList.toggle('seller', role === 'Cloth Seller');
       if (role === 'Cloth Seller') return renderSellerHub();
       const sidebar = document.getElementById('portal-sidebar');
       const ws = document.getElementById('portal-workspace');
@@ -576,7 +578,7 @@
       commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: food_or_shop(cart) === 'food' ? 'Food' : 'Shop', ref: 'Acacia', grossKES: total, rate: 0.15, status: 'Settled' });
       lsSet('acacia_activity', activityLog); lsSet('acacia_partner_orders', partnerOrders); lsSet('acacia_commission_ledger', commissionLedger);
       saveShopOrder(cart, currentUser?.name || 'Guest');
-      cart = []; promoCode = null; renderCart(); closeModal('cart-drawer'); showToast('Order placed!', 'success');
+      cart = []; promoCode = null; renderCart(); closeModal('cart-drawer'); showToast('Order placed!', 'success'); renderShop(); renderRestaurants();
     }
 
     function updateWalletUI() {
@@ -1256,4 +1258,70 @@ function renderDishes(q) {
     .filter(({ r, m }) => (m.name + ' ' + r.name).toLowerCase().includes(q))
     .map(({ r, m }) => `<article class="item"><div class="pic"><img src="${m.img || photoPath(m.name)}" alt="${m.name}" onerror="this.replaceWith('🍽️')"><span class="tag">${r.name}</span></div>
       <div class="info"><h3>${m.name}</h3><div class="buy"><strong>${formatPrice(m.priceKES)}</strong>${m.available === false ? '<button disabled>Sold Out</button>' : `<button onclick="addToCart('${m.id}','${m.name.replace(/['"\\<>]/g, '')}',${m.priceKES})">+ Add to Cart</button>`}</div></div></article>`).join('');
+}
+
+/* ---------- Food and Clothes pages (cellar-style layout). These replace the earlier renderers. ---------- */
+var CV;
+function cvState(mode) {
+  CV = CV || { saved: lsGet('acacia_saved_items', []), food: {}, clothes: {}, size: {} };
+  return Object.assign(CV[mode], { q: '', cat: 'All', max: 0, sort: 'featured', list: false, savedOnly: false, ...CV[mode] });
+}
+function cvText(t) { return String(t).replace(/[<>"'`\\]/g, ''); }
+function cvItems(mode) {
+  if (mode === 'clothes') return SHOP.filter(p => !p.soldOut).map(p => ({ id: p.id, name: p.name, by: 'Acacia Clothes', cat: p.cat, price: p.price, img: p.img, icon: p.icon, sizes: p.sizes, tag: p.cat }));
+  return restaurants.flatMap(r => r.menu.map(m => ({ id: m.id, name: m.name, by: r.name, cat: r.category, price: m.priceKES, img: m.img, icon: '🍽️', tag: r.time, off: m.available === false })));
+}
+function renderShop() { cvRender('clothes'); }
+function renderRestaurants() { cvRender('food'); }
+function cvSet(mode, key, value) { cvState(mode)[key] = value; cvRender(mode); }
+function cvReset(mode) { CV[mode] = {}; document.getElementById(mode + '-section').innerHTML = ''; cvRender(mode); }
+function cvRender(mode) {
+  const st = cvState(mode), root = document.getElementById(mode + '-section'), all = cvItems(mode), title = mode === 'food' ? 'Food' : 'Clothes';
+  const cats = ['All', ...(mode === 'food' ? new Set(all.map(i => i.cat)) : ['Shoes', 'Men', 'Women', 'Kids', 'Accessories'])];
+  const top = Math.max(100, ...all.map(i => i.price)), set = (k, v) => `cvSet('${mode}','${k}',${v})`;
+  if (!root.querySelector('.cv')) {
+    root.innerHTML = `<div class="cv"><aside class="cv-side"><h2>Acacia ${title}</h2>
+      <div class="side-title">Currency</div><button class="cv-nav" onclick="toggleCurrency();cvRender('${mode}')">Switch KES / USD</button>
+      <div class="side-title">Navigation</div><div class="cv-menu"></div>
+      <div class="side-title">Filters <button onclick="cvReset('${mode}')">Reset all</button></div>
+      <label>Category<select class="cv-cat" onchange="${set('cat', 'this.value')}"></select></label>
+      <label>Max price <b class="cv-max"></b><input type="range" min="0" max="${top}" step="50" value="${top}" oninput="${set('max', 'Number(this.value)')}"></label>
+      <div class="cv-promo"><b>ACACIA20</b><br>Use this code in your cart for 20% off.</div></aside>
+      <div class="cv-main"><div class="cv-bar"><input class="cv-search" placeholder="Search ${title.toLowerCase()}..." oninput="${set('q', 'this.value')}">
+        <select aria-label="Sort" onchange="${set('sort', 'this.value')}"><option value="featured">Featured picks</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select>
+        <button class="cv-view" onclick="${set('list', `!CV.${mode}.list`)}"></button><button onclick="openCartDrawer()">🛍️ <b class="cv-count"></b></button></div>
+      <div class="cv-chips"></div><div class="cv-head"><h1>Curated ${title}</h1><span class="cv-total"></span><p>Delivery fee ${formatPrice(150)} per order</p></div><div class="cv-grid"></div></div></div>`;
+  }
+  const $ = s => root.querySelector(s), inCart = cart.reduce((s, i) => s + i.qty, 0);
+  let items = all.filter(i => (st.cat === 'All' || i.cat === st.cat) && (!st.max || i.price <= st.max) && (!st.savedOnly || CV.saved.includes(i.id)) && (i.name + ' ' + i.by).toLowerCase().includes(st.q.toLowerCase()));
+  if (st.sort !== 'featured') items.sort((a, b) => st.sort === 'low' ? a.price - b.price : b.price - a.price);
+  $('.cv-menu').innerHTML = `<button class="cv-nav ${st.savedOnly ? '' : 'on'}" onclick="${set('savedOnly', false)}">▦ All ${title}<b>${all.length}</b></button>
+    <button class="cv-nav ${st.savedOnly ? 'on' : ''}" onclick="${set('savedOnly', true)}">♡ Saved<b>${all.filter(i => CV.saved.includes(i.id)).length}</b></button>
+    <button class="cv-nav" onclick="openCartDrawer()">🛍️ Shopping Cart<b>${inCart}</b></button>`;
+  $('.cv-cat').innerHTML = cats.map(c => `<option ${c === st.cat ? 'selected' : ''}>${c}</option>`).join('');
+  $('.cv-chips').innerHTML = cats.map(c => `<button class="chip ${c === st.cat ? 'on' : ''}" onclick="${set('cat', `'${cvText(c)}'`)}">${c}</button>`).join('');
+  $('.cv-max').textContent = st.max ? formatPrice(st.max) : 'Any price';
+  $('.cv-view').textContent = st.list ? '▦ Grid' : '☰ List';
+  $('.cv-count').textContent = inCart;
+  $('.cv-total').textContent = items.length + ' items';
+  $('.cv-grid').className = 'cv-grid' + (st.list ? ' list' : '');
+  $('.cv-grid').innerHTML = items.map(i => {
+    const size = i.sizes ? (CV.size[i.id] || i.sizes[0]) : '', line = cart.find(c => c.id === (size ? i.id + '-' + size : i.id)), qty = n => `cvQty('${mode}','${i.id}',${n})`;
+    return `<article class="item"><div class="pic"><img src="${i.img || photoPath(i.name)}" alt="${i.name}" onerror="this.replaceWith('${i.icon}')">
+      <span class="badge">${i.by}</span><button class="heart" aria-label="Save" onclick="cvSave('${mode}','${i.id}')">${CV.saved.includes(i.id) ? '♥' : '♡'}</button><span class="tag">${i.cat}</span></div>
+      <div class="info"><small>${i.by}</small><h3>${i.name}</h3>
+      ${size ? `<select aria-label="Size" onchange="CV.size['${i.id}']=this.value;cvRender('${mode}')">${i.sizes.map(s => `<option ${s === size ? 'selected' : ''}>${s}</option>`).join('')}</select>` : `<span class="pill">🕒 ${i.tag}</span>`}
+      <div class="buy"><strong>${formatPrice(i.price)}</strong>${i.off ? '<button disabled>Sold Out</button>' : line ? `<span class="step"><button onclick="${qty(-1)}">−</button>${line.qty}<button onclick="${qty(1)}">+</button></span>` : `<button class="add" onclick="${qty(1)}">+ Add to Cart</button>`}</div></div></article>`;
+  }).join('') || '<p>Nothing found.</p>';
+}
+function cvQty(mode, id, n) {
+  const i = cvItems(mode).find(x => x.id === id), size = i.sizes ? (CV.size[id] || i.sizes[0]) : '', key = size ? id + '-' + size : id;
+  const line = cart.find(c => c.id === key);
+  if (line) { line.qty += n; if (line.qty < 1) cart = cart.filter(c => c !== line); renderCart(); }
+  else addToCart(key, cvText(i.name) + (size ? ` (${size})` : ''), i.price);
+  cvRender(mode);
+}
+function cvSave(mode, id) {
+  CV.saved = CV.saved.includes(id) ? CV.saved.filter(x => x !== id) : [...CV.saved, id];
+  lsSet('acacia_saved_items', CV.saved); cvRender(mode);
 }
