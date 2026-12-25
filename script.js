@@ -198,6 +198,7 @@
       if (mode === 'portal' && !currentUser) return openAuthModal('login');
       document.getElementById('ride-section').classList.toggle('hidden', mode !== 'ride');
       document.getElementById('food-section').classList.toggle('hidden', mode !== 'food');
+      document.body.classList.toggle('cv-mode', mode === 'food' || mode === 'clothes');
       document.getElementById('clothes-section').classList.toggle('hidden', mode !== 'clothes');
       if (mode === 'clothes') renderShop();
       if (mode === 'food') renderRestaurants();
@@ -559,7 +560,7 @@
     }
     function renderCart() {
       const sub = cart.reduce((s, i) => s + i.priceKES * i.qty, 0);
-      const disc = promoCode && promoCodes[promoCode] ? Math.round(sub * promoCodes[promoCode]) : 0;
+      const disc = cartDiscount(sub);
       const badge = document.getElementById('header-cart-badge');
       badge.textContent = cart.reduce((s, i) => s + i.qty, 0);
       badge.classList.toggle('hidden', !cart.length);
@@ -569,7 +570,7 @@
     function placeFoodOrder() {
       if (!cart.length) return showToast('Cart is empty', 'error');
       const sub = cart.reduce((s, i) => s + i.priceKES * i.qty, 0);
-      const disc = promoCode && promoCodes[promoCode] ? Math.round(sub * promoCodes[promoCode]) : 0;
+      const disc = cartDiscount(sub);
       const total = Math.max(0, sub + 150 - disc);
       const itemsText = cart.map(i => `${i.name} ×${i.qty}`).join(', ');
       activityLog.unshift({ type: food_or_shop(cart), title: itemsText, date: 'Just now', amountKES: total, status: 'Preparing' });
@@ -1269,7 +1270,7 @@ function cvState(mode) {
 function cvText(t) { return String(t).replace(/[<>"'`\\]/g, ''); }
 function cvItems(mode) {
   if (mode === 'clothes') return SHOP.filter(p => !p.soldOut).map(p => ({ id: p.id, name: p.name, by: 'Acacia Clothes', cat: p.cat, price: p.price, img: p.img, icon: p.icon, sizes: p.sizes, tag: p.cat }));
-  return restaurants.flatMap(r => r.menu.map(m => ({ id: m.id, name: m.name, by: r.name, cat: r.category, price: m.priceKES, img: m.img, icon: '🍽️', tag: r.time, off: m.available === false })));
+  return restaurants.flatMap(r => r.menu.map(m => ({ id: m.id, name: m.name, by: r.name, cat: r.category, price: m.priceKES, img: m.img, icon: '🍽️', tag: r.time, rating: r.rating === 'New' ? '' : r.rating, off: m.available === false })));
 }
 function renderShop() { cvRender('clothes'); }
 function renderRestaurants() { cvRender('food'); }
@@ -1280,24 +1281,28 @@ function cvRender(mode) {
   const cats = ['All', ...(mode === 'food' ? new Set(all.map(i => i.cat)) : ['Shoes', 'Men', 'Women', 'Kids', 'Accessories'])];
   const top = Math.max(100, ...all.map(i => i.price)), set = (k, v) => `cvSet('${mode}','${k}',${v})`;
   if (!root.querySelector('.cv')) {
-    root.innerHTML = `<div class="cv"><aside class="cv-side"><h2>Acacia ${title}</h2>
-      <div class="side-title">Currency</div><button class="cv-nav" onclick="toggleCurrency();cvRender('${mode}')">Switch KES / USD</button>
-      <div class="side-title">Navigation</div><div class="cv-menu"></div>
-      <div class="side-title">Filters <button onclick="cvReset('${mode}')">Reset all</button></div>
+    root.innerHTML = `<div class="cv"><aside class="cv-side"><div class="cv-brand"><i>${mode === 'food' ? '🍴' : '👕'}</i><div><h2>Acacia ${title}</h2><small>${mode === 'food' ? 'Fresh meals & delivery' : 'Fine clothes & shoes'}</small></div></div>
+      <div class="cv-box">Currency<select onchange="if(this.value!==currency)toggleCurrency();cvRender('${mode}')"><option value="KES" ${currency === 'KES' ? 'selected' : ''}>KES - Kenyan Shilling</option><option value="USD" ${currency === 'USD' ? 'selected' : ''}>USD - US Dollar</option></select></div>
+      <div class="side-title">Navigation</div><div class="cv-menu"></div><hr>
+      <div class="side-title">Filters <button onclick="cvReset('${mode}')">Reset All Filters</button></div>
       <label>Category<select class="cv-cat" onchange="${set('cat', 'this.value')}"></select></label>
-      <label>Max price <b class="cv-max"></b><input type="range" min="0" max="${top}" step="50" value="${top}" oninput="${set('max', 'Number(this.value)')}"></label>
-      <div class="cv-promo"><b>ACACIA20</b><br>Use this code in your cart for 20% off.</div></aside>
+      <label><span>Max Price <b class="cv-max"></b></span><input type="range" min="0" max="${top}" step="50" value="${top}" oninput="${set('max', 'Number(this.value)')}"></label>
+      <div class="cv-promo"><b>Mixed Cart Privilege <span>10% OFF</span></b>Mix any 6+ food or clothes items for automatic 10% savings.</div></aside>
       <div class="cv-main"><div class="cv-bar"><input class="cv-search" placeholder="Search ${title.toLowerCase()}..." oninput="${set('q', 'this.value')}">
         <select aria-label="Sort" onchange="${set('sort', 'this.value')}"><option value="featured">Featured picks</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select>
         <button class="cv-view" onclick="${set('list', `!CV.${mode}.list`)}"></button><button onclick="openCartDrawer()">🛍️ <b class="cv-count"></b></button></div>
-      <div class="cv-chips"></div><div class="cv-head"><h1>Curated ${title}</h1><span class="cv-total"></span><p>Delivery fee ${formatPrice(150)} per order</p></div><div class="cv-grid"></div></div></div>`;
+      <div class="cv-chips"></div><div class="cv-head"><div><h1>Curated ${title}${mode === 'food' ? ' & Meals' : ' & Shoes'}</h1><span class="cv-total"></span><p>${mode === 'food' ? 'Freshly cooked dishes from local kitchens.' : 'Quality pieces for men, women and children.'} Delivery ${formatPrice(150)}.</p></div><div class="cv-deal"></div></div><div class="cv-grid"></div></div></div>`;
   }
   const $ = s => root.querySelector(s), inCart = cart.reduce((s, i) => s + i.qty, 0);
   let items = all.filter(i => (st.cat === 'All' || i.cat === st.cat) && (!st.max || i.price <= st.max) && (!st.savedOnly || CV.saved.includes(i.id)) && (i.name + ' ' + i.by).toLowerCase().includes(st.q.toLowerCase()));
   if (st.sort !== 'featured') items.sort((a, b) => st.sort === 'low' ? a.price - b.price : b.price - a.price);
   $('.cv-menu').innerHTML = `<button class="cv-nav ${st.savedOnly ? '' : 'on'}" onclick="${set('savedOnly', false)}">▦ All ${title}<b>${all.length}</b></button>
     <button class="cv-nav ${st.savedOnly ? 'on' : ''}" onclick="${set('savedOnly', true)}">♡ Saved<b>${all.filter(i => CV.saved.includes(i.id)).length}</b></button>
-    <button class="cv-nav" onclick="openCartDrawer()">🛍️ Shopping Cart<b>${inCart}</b></button>`;
+    <button class="cv-nav" onclick="openCartDrawer()">🛍️ Shopping Cart<b>${inCart}</b></button>
+    <button class="cv-nav" onclick="switchMode('${mode === 'food' ? 'clothes' : 'food'}')">${mode === 'food' ? '👕 Clothes' : '🍔 Food'}</button>
+    <button class="cv-nav" onclick="switchMode('ride')">🚗 Rides</button>
+    <button class="cv-nav" onclick="currentUser ? switchMode(isAdminUser() ? 'admin' : 'portal') : openAuthModal('login')">👤 ${currentUser ? 'My Account' : 'Sign In'}</button>`;
+  $('.cv-deal').textContent = inCart >= 6 ? '🎉 10% discount unlocked' : `📦 Add ${6 - inCart} more to unlock 10% discount`;
   $('.cv-cat').innerHTML = cats.map(c => `<option ${c === st.cat ? 'selected' : ''}>${c}</option>`).join('');
   $('.cv-chips').innerHTML = cats.map(c => `<button class="chip ${c === st.cat ? 'on' : ''}" onclick="${set('cat', `'${cvText(c)}'`)}">${c}</button>`).join('');
   $('.cv-max').textContent = st.max ? formatPrice(st.max) : 'Any price';
@@ -1308,10 +1313,11 @@ function cvRender(mode) {
   $('.cv-grid').innerHTML = items.map(i => {
     const size = i.sizes ? (CV.size[i.id] || i.sizes[0]) : '', line = cart.find(c => c.id === (size ? i.id + '-' + size : i.id)), qty = n => `cvQty('${mode}','${i.id}',${n})`;
     return `<article class="item"><div class="pic"><img src="${i.img || photoPath(i.name)}" alt="${i.name}" onerror="this.replaceWith('${i.icon}')">
-      <span class="badge">${i.by}</span><button class="heart" aria-label="Save" onclick="cvSave('${mode}','${i.id}')">${CV.saved.includes(i.id) ? '♥' : '♡'}</button><span class="tag">${i.cat}</span></div>
-      <div class="info"><small>${i.by}</small><h3>${i.name}</h3>
-      ${size ? `<select aria-label="Size" onchange="CV.size['${i.id}']=this.value;cvRender('${mode}')">${i.sizes.map(s => `<option ${s === size ? 'selected' : ''}>${s}</option>`).join('')}</select>` : `<span class="pill">🕒 ${i.tag}</span>`}
-      <div class="buy"><strong>${formatPrice(i.price)}</strong>${i.off ? '<button disabled>Sold Out</button>' : line ? `<span class="step"><button onclick="${qty(-1)}">−</button>${line.qty}<button onclick="${qty(1)}">+</button></span>` : `<button class="add" onclick="${qty(1)}">+ Add to Cart</button>`}</div></div></article>`;
+      <div class="badges"><span class="badge">${mode === 'food' ? i.by : i.cat}</span><span class="badge dark">${i.off ? 'Sold out' : 'In stock'}</span></div>
+      <button class="heart" aria-label="Save" onclick="cvSave('${mode}','${i.id}')">${CV.saved.includes(i.id) ? '♥' : '♡'}</button><span class="tag">${i.cat}</span><span class="rate">★ ${i.rating || 'New'}</span></div>
+      <div class="info"><div class="by"><small>${i.by}</small><em>${size ? i.sizes.length + ' sizes' : i.tag}</em></div><h3>${i.name}</h3>
+      <div class="pills">${size ? i.sizes.map(s => `<button class="pill ${s === size ? 'on' : ''}" onclick="CV.size['${i.id}']='${s}';cvRender('${mode}')">${s}</button>`).join('') : [i.cat, i.tag, 'Delivery'].map(t => `<span class="pill">${t}</span>`).join('')}</div>
+      <div class="buy"><div><strong>${formatPrice(i.price)}</strong><span class="deal">${formatPrice(Math.round(i.price * 0.9))} ea. in 6+</span></div>${i.off ? '<button disabled>Sold Out</button>' : line ? `<span class="step"><button onclick="${qty(-1)}">−</button>${line.qty}<button onclick="${qty(1)}">+</button></span>` : `<button class="add" onclick="${qty(1)}">+ Add to Cart</button>`}</div></div></article>`;
   }).join('') || '<p>Nothing found.</p>';
 }
 function cvQty(mode, id, n) {
@@ -1325,3 +1331,18 @@ function cvSave(mode, id) {
   CV.saved = CV.saved.includes(id) ? CV.saved.filter(x => x !== id) : [...CV.saved, id];
   lsSet('acacia_saved_items', CV.saved); cvRender(mode);
 }
+
+// 10% off six or more items; a promo code replaces it only when the code is worth more.
+function cartDiscount(sub) {
+  const bulk = cart.reduce((n, i) => n + i.qty, 0) >= 6 ? 0.1 : 0;
+  return Math.round(sub * Math.max(bulk, (promoCode && promoCodes[promoCode]) || 0));
+}
+// Put your page links between the quotes.
+var SOCIAL = { whatsapp: '', facebook: '', x: '', instagram: '' };
+function openSocial(k) { SOCIAL[k] ? window.open(SOCIAL[k], '_blank', 'noopener') : showToast('Link not added yet', 'info'); }
+(function () {
+  const bar = document.createElement('div'); bar.className = 'cv-social';
+  bar.innerHTML = [['whatsapp', '#25d366', '✆'], ['facebook', '#1877f2', 'f'], ['x', '#000', '𝕏'], ['instagram', '#e1306c', '◎']]
+    .map(([k, c, t]) => `<button aria-label="${k}" style="background:${c}" onclick="openSocial('${k}')">${t}</button>`).join('') + '<button aria-label="Light or dark" style="background:#fff" onclick="toggleTheme()">🌞</button>';
+  document.body.appendChild(bar);
+})();
