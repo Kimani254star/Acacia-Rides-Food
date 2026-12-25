@@ -1,4 +1,4 @@
-    tailwind.config = {
+    (window.tailwind = window.tailwind || {}).config = {
       darkMode: 'class',
       theme: {
         extend: {
@@ -189,7 +189,7 @@
       document.getElementById('nav-admin-btn').classList.toggle('hidden', !showAdmin);
       document.getElementById('nav-portal-btn').classList.toggle('hidden', !showPortal);
       if (showPortal) {
-        document.getElementById('nav-portal-label').textContent = currentUser.role === 'Driver' ? 'Driver Hub' : currentUser.role === 'Restaurant Partner' ? 'Store Hub' : 'My Hub';
+        document.getElementById('nav-portal-label').textContent = currentUser.role === 'Driver' ? 'Driver Hub' : currentUser.role === 'Restaurant Partner' ? 'Store Hub' : currentUser.role === 'Cloth Seller' ? 'Seller Hub' : 'My Hub';
       }
     }
 
@@ -198,6 +198,8 @@
       if (mode === 'portal' && !currentUser) return openAuthModal('login');
       document.getElementById('ride-section').classList.toggle('hidden', mode !== 'ride');
       document.getElementById('food-section').classList.toggle('hidden', mode !== 'food');
+      document.getElementById('clothes-section').classList.toggle('hidden', mode !== 'clothes');
+      if (mode === 'clothes') renderShop();
       document.getElementById('admin-section').classList.toggle('hidden', mode !== 'admin');
       document.getElementById('portal-section').classList.toggle('hidden', mode !== 'portal');
       if (mode === 'ride') setTimeout(() => realMap && realMap.invalidateSize(), 120);
@@ -259,6 +261,7 @@
 
     function renderPortal() {
       const role = currentUser.role;
+      if (role === 'Cloth Seller') return renderSellerHub();
       const sidebar = document.getElementById('portal-sidebar');
       const ws = document.getElementById('portal-workspace');
 
@@ -323,8 +326,8 @@
       } else if (role === 'Restaurant Partner' && activePortalSub === 'orders') {
         ws.innerHTML = `<h2 class="text-base font-extrabold">Live Orders</h2>` + partnerOrders.map((o, i) => `<div class="p-4 rounded-2xl border flex justify-between items-center text-xs"><div><b>${o.id} • ${o.customer}</b><div class="text-slate-500">${o.items} • ${formatPrice(o.totalKES)}</div></div><button onclick="advancePartnerOrder(${i})" class="px-3 py-1.5 rounded-xl bg-acacia-600 text-white font-bold">${o.status} → Next</button></div>`).join('');
       } else if (role === 'Restaurant Partner' && activePortalSub === 'menu') {
-        const r = restaurants[0];
-        ws.innerHTML = `<h2 class="text-base font-extrabold">Menu &amp; Stock (${r.name})</h2>` + r.menu.map((m, i) => `<div class="p-3 rounded-2xl border flex justify-between items-center text-xs"><span><b>${m.name}</b> • ${formatPrice(m.priceKES)}</span><button onclick="toggleDishStock(${i})" class="px-3 py-1 rounded-xl ${m.available ? 'bg-acacia-600' : 'bg-slate-400'} text-white font-bold">${m.available ? 'In Stock' : 'Sold Out'}</button></div>`).join('') + `<div class="flex gap-2 text-xs"><input id="new-dish-name" placeholder="New dish" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800"/><input id="new-dish-price" type="number" placeholder="KES" class="w-24 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800"/><button onclick="addPartnerDish()" class="px-4 py-2 rounded-xl bg-[#0b4fe6] text-white font-bold">+ Add</button></div>`;
+        const r = myRestaurant();
+        ws.innerHTML = `<h2 class="text-base font-extrabold">Menu &amp; Stock (${r.name})</h2>` + r.menu.map((m, i) => `<div class="p-3 rounded-2xl border flex justify-between items-center text-xs"><span><b>${m.name}</b> • ${formatPrice(m.priceKES)}</span><button onclick="toggleDishStock(${i})" class="px-3 py-1 rounded-xl ${m.available ? 'bg-acacia-600' : 'bg-slate-400'} text-white font-bold">${m.available ? 'In Stock' : 'Sold Out'}</button></div>`).join('') + `<div class="flex gap-2 text-xs"><input id="new-dish-name" placeholder="New dish" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800"/><input id="new-dish-price" type="number" placeholder="KES" class="w-24 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800"/><input id="new-dish-photo" type="file" accept="image/*" aria-label="Food photo" class="w-40"/><button onclick="addPartnerDish()" class="px-4 py-2 rounded-xl bg-[#0b4fe6] text-white font-bold">+ Add</button></div>`;
       } else if (role === 'Restaurant Partner' && activePortalSub === 'promos') {
         ws.innerHTML = `<h2 class="text-base font-extrabold">Promo Codes</h2><div class="flex gap-2 text-xs"><input id="new-promo-code" placeholder="CODE" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 uppercase"/><input id="new-promo-pct" type="number" placeholder="% off" class="w-24 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800"/><button onclick="addPartnerPromo()" class="px-4 py-2 rounded-xl bg-acacia-600 text-white font-bold">Create</button></div><div class="text-xs text-slate-500">Active codes: ${Object.keys(promoCodes).join(', ')}</div>`;
       } else if (role === 'Rider' && activePortalSub === 'saved') {
@@ -358,13 +361,15 @@
       partnerOrders[i].status = flow[Math.min(flow.length - 1, flow.indexOf(cur) + 1)];
       lsSet('acacia_partner_orders', partnerOrders); renderPortal();
     }
-    function toggleDishStock(i) { restaurants[0].menu[i].available = !restaurants[0].menu[i].available; lsSet('acacia_restaurants', restaurants); renderPortal(); renderRestaurants(); }
+    function toggleDishStock(i) { const m = myRestaurant().menu[i]; m.available = m.available === false; lsSet('acacia_restaurants', restaurants); renderPortal(); renderRestaurants(); }
     function addPartnerDish() {
       const name = document.getElementById('new-dish-name')?.value?.trim();
       const priceKES = Number(document.getElementById('new-dish-price')?.value) || 0;
       if (!name || !priceKES) return;
-      restaurants[0].menu.push({ id: 'm-' + Date.now(), name, priceKES, available: true });
-      lsSet('acacia_restaurants', restaurants); renderPortal(); showToast('Dish added!', 'success');
+      readPhoto('new-dish-photo', img => {
+        myRestaurant().menu.push({ id: 'm-' + Date.now(), name: clean(name), priceKES, available: true, img });
+        lsSet('acacia_restaurants', restaurants); renderPortal(); renderRestaurants(); showToast('Dish added!', 'success');
+      });
     }
     function addPartnerPromo() {
       const code = (document.getElementById('new-promo-code')?.value || '').trim().toUpperCase();
@@ -539,7 +544,7 @@
     }
     function openMenuDrawer(id) {
       const r = restaurants.find(x => x.id === id);
-      document.getElementById('menu-drawer-content').innerHTML = `<img src="${r.img}" class="w-full h-44 object-cover"/><div class="p-4 space-y-3"><h2 class="text-xl font-extrabold">${r.name}</h2>${r.menu.map(m => `<div class="p-3 rounded-2xl border flex justify-between items-center"><div><div class="font-bold text-sm">${m.name}</div><div class="text-xs text-acacia-600 font-bold">${formatPrice(m.priceKES)}</div></div><button ${m.available === false ? 'disabled' : ''} onclick="addToCart('${m.id}','${m.name}',${m.priceKES})" class="px-3 py-1.5 rounded-xl ${m.available === false ? 'bg-slate-300' : 'bg-acacia-600'} text-white text-xs font-bold">${m.available === false ? 'Sold Out' : '+ Add'}</button></div>`).join('')}</div>`;
+      document.getElementById('menu-drawer-content').innerHTML = `<img src="${r.img}" class="w-full h-44 object-cover"/><div class="p-4 space-y-3"><h2 class="text-xl font-extrabold">${r.name}</h2>${r.menu.map(m => `<div class="p-3 rounded-2xl border flex justify-between items-center"><div><div class="font-bold text-sm">${m.img ? `<img src="${m.img}" alt="" class="w-16 h-16 rounded-xl object-cover mb-1">` : ''}${m.name}</div><div class="text-xs text-acacia-600 font-bold">${formatPrice(m.priceKES)}</div></div><button ${m.available === false ? 'disabled' : ''} onclick="addToCart('${m.id}','${m.name}',${m.priceKES})" class="px-3 py-1.5 rounded-xl ${m.available === false ? 'bg-slate-300' : 'bg-acacia-600'} text-white text-xs font-bold">${m.available === false ? 'Sold Out' : '+ Add'}</button></div>`).join('')}</div>`;
       openModal('menu-drawer');
     }
     function addToCart(id, name, priceKES) { const e = cart.find(c => c.id === id); if (e) e.qty++; else cart.push({ id, name, priceKES, qty: 1 }); renderCart(); showToast(`${name} added`, 'success'); }
@@ -564,10 +569,12 @@
       const disc = promoCode && promoCodes[promoCode] ? Math.round(sub * promoCodes[promoCode]) : 0;
       const total = Math.max(0, sub + 150 - disc);
       const itemsText = cart.map(i => `${i.name} ×${i.qty}`).join(', ');
-      activityLog.unshift({ type: 'food', title: itemsText, date: 'Just now', amountKES: total, status: 'Preparing' });
-      partnerOrders.unshift({ id: 'ORD-' + Date.now().toString().slice(-3), customer: currentUser?.name || 'Guest', items: itemsText, totalKES: total, status: 'Pending' });
-      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: 'Food', ref: 'Acacia Food', grossKES: total, rate: 0.15, status: 'Settled' });
+      activityLog.unshift({ type: food_or_shop(cart), title: itemsText, date: 'Just now', amountKES: total, status: 'Preparing' });
+      const food = cart.filter(i => !String(i.id).startsWith('shop-'));
+      if (food.length) partnerOrders.unshift({ id: 'ORD-' + Date.now().toString().slice(-3), customer: currentUser?.name || 'Guest', items: food.map(i => `${i.name} ×${i.qty}`).join(', '), totalKES: food.length === cart.length ? total : food.reduce((s, i) => s + i.priceKES * i.qty, 0), status: 'Pending' });
+      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: food_or_shop(cart) === 'food' ? 'Food' : 'Shop', ref: 'Acacia', grossKES: total, rate: 0.15, status: 'Settled' });
       lsSet('acacia_activity', activityLog); lsSet('acacia_partner_orders', partnerOrders); lsSet('acacia_commission_ledger', commissionLedger);
+      saveShopOrder(cart, currentUser?.name || 'Guest');
       cart = []; promoCode = null; renderCart(); closeModal('cart-drawer'); showToast('Order placed!', 'success');
     }
 
@@ -612,3 +619,626 @@
       initRealMap();
     });
   
+
+;window.__SUPA_URL__ = "https://xglsampckermarjpczdf.supabase.co";
+    window.__SUPA_KEY__ = "sb_publishable_x-dPR7pzhvJgag9soW0I8w_yfKTmi6A";
+    window.ACX_APP = "Rider";
+  
+
+;
+// Clothes & Shoes. Sample stock: change names and prices here; add img: 'photo.jpg' to show a real photo.
+const SHOE = ['37','38','39','40','41','42','43','44','45'], WEAR = ['S','M','L','XL','XXL'], KIDS = ['2-3y','4-5y','6-7y','8-9y','10-11y'], ONE = ['One size'];
+const DEFAULT_SHOP = [
+  ['Shoes','👟','White Sneakers',2500,SHOE], ['Shoes','👟','Running Shoes',3200,SHOE], ['Shoes','👞','Leather Office Shoes',3800,SHOE],
+  ['Shoes','🥾','Ankle Boots',4200,SHOE], ['Shoes','👠','High Heels',2800,SHOE], ['Shoes','🥿','Flat Pumps',1500,SHOE], ['Shoes','🩴','Sandals',900,SHOE],
+  ['Men','👕','Cotton T-Shirt',700,WEAR], ['Men','👔','Formal Shirt',1600,WEAR], ['Men','👖','Slim Jeans',1900,WEAR], ['Men','🧥','Jacket',3500,WEAR], ['Men','🩳','Shorts',850,WEAR],
+  ['Women','👗','Summer Dress',2200,WEAR], ['Women','👚','Blouse',1200,WEAR], ['Women','👖','High-Waist Jeans',2000,WEAR], ['Women','🧶','Sweater',1800,WEAR],
+  ['Kids','👕','Kids T-Shirt',450,KIDS], ['Kids','👗','Kids Dress',950,KIDS], ['Kids','🧥','Kids Hoodie',1100,KIDS],
+  ['Accessories','🧢','Cap',500,ONE], ['Accessories','👜','Handbag',2400,ONE], ['Accessories','🧦','Socks 3-pack',350,ONE], ['Accessories','🕶️','Sunglasses',800,ONE]
+].map(([cat, icon, name, price, sizes], i) => ({ id: 'shop-' + i, cat, icon, name, price, sizes }));
+let SHOP = lsGet('acacia_shop', DEFAULT_SHOP);
+let shopOrders = lsGet('acacia_shop_orders', []);
+let shopCat = 'All';
+function food_or_shop(items) { return items.every(i => String(i.id).startsWith('shop-')) ? 'shop' : 'food'; }
+function pickShopCat(c) { shopCat = c; renderShop(); }
+function renderShop() {
+  const q = document.getElementById('shop-search').value.toLowerCase();
+  document.getElementById('shop-cats').innerHTML = ['All','Shoes','Men','Women','Kids','Accessories'].map(c =>
+    `<button onclick="pickShopCat('${c}')" class="px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap border ${c === shopCat ? 'bg-emerald-600 text-white' : ''}">${c}</button>`).join('');
+  document.getElementById('shop-grid').innerHTML = SHOP.filter(p => !p.soldOut && (shopCat === 'All' || p.cat === shopCat) && (p.name + ' ' + p.cat).toLowerCase().includes(q)).map(p =>
+    `<div class="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+      <div class="h-28 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-5xl overflow-hidden">${p.img ? `<img src="${p.img}" alt="" class="w-full h-full object-cover">` : p.icon}</div>
+      <div class="text-sm font-bold">${p.name}</div><div class="text-xs font-extrabold text-emerald-600">${formatPrice(p.price)}</div>
+      <select id="size-${p.id}" aria-label="Size" class="w-full rounded-xl border px-2 py-1.5 text-xs bg-transparent">${p.sizes.map(s => `<option>${s}</option>`).join('')}</select>
+      <button onclick="addShopItem('${p.id}')" class="w-full py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold">Add to cart</button></div>`).join('') || '<p class="text-xs">Nothing found.</p>';
+}
+function addShopItem(id) {
+  const p = SHOP.find(x => x.id === id), size = document.getElementById('size-' + id).value;
+  addToCart(id + '-' + size, `${p.name} (${size})`, p.price);
+}
+
+/* ---------- Cloth Seller hub ---------- */
+const clean = t => String(t).replace(/[<>&"'`]/g, '').trim();
+function saveShopOrder(items, customer) {
+  const mine = items.filter(i => String(i.id).startsWith('shop-'));
+  if (!mine.length) return;
+  shopOrders.unshift({ customer, items: mine.map(i => `${i.name} ×${i.qty}`).join(', '), total: mine.reduce((s, i) => s + i.priceKES * i.qty, 0), status: 'Pending' });
+  lsSet('acacia_shop_orders', shopOrders);
+}
+function sellerTab(t) { activePortalSub = t; renderPortal(); }
+function saveShop() { lsSet('acacia_shop', SHOP); renderPortal(); }
+function advanceShopOrder(i) {
+  const next = { Pending: 'Packed', Packed: 'Out for delivery', 'Out for delivery': 'Delivered' };
+  shopOrders[i].status = next[shopOrders[i].status] || 'Delivered';
+  lsSet('acacia_shop_orders', shopOrders); renderPortal();
+}
+function addStock() {
+  const v = id => clean(document.getElementById(id).value);
+  const name = v('new-item-name'), price = Number(v('new-item-price')), cat = v('new-item-cat');
+  if (!name || !(price > 0)) return showToast('Enter a name and price', 'error');
+  const sizes = v('new-item-sizes').split(',').map(s => s.trim()).filter(Boolean);
+  readPhoto('new-item-photo', img => {
+  SHOP.unshift({ img, id: 'shop-' + Date.now(), cat, icon: cat === 'Shoes' ? '👟' : cat === 'Accessories' ? '👜' : '👕', name, price, sizes: sizes.length ? sizes : ['One size'] });
+  saveShop(); showToast('Item added', 'success');
+  });
+}
+function setPrice(i, value) { if (Number(value) > 0) { SHOP[i].price = Number(value); saveShop(); } }
+function toggleStock(i) { SHOP[i].soldOut = !SHOP[i].soldOut; saveShop(); }
+function renderSellerHub() {
+  const tab = ['orders', 'stock'].includes(activePortalSub) ? activePortalSub : 'overview';
+  const box = 'p-3 rounded-2xl border flex justify-between items-center gap-2 text-xs', input = 'px-3 py-2 rounded-xl border bg-transparent text-xs', btn = 'px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold';
+  document.getElementById('portal-sidebar').innerHTML = '<div class="px-3 py-2 text-base font-extrabold">Acacia Seller</div>' +
+    [['overview', '🏠 Dashboard'], ['orders', '📦 Orders'], ['stock', '👕 Clothes & Stock']].map(([k, l]) => `<button onclick="sellerTab('${k}')" class="w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold ${k === tab ? 'bg-emerald-600 text-white' : ''}">${l}</button>`).join('') +
+    '<button onclick="logoutUser()" class="w-full text-left px-3 py-2.5 text-xs font-bold text-red-600">🚪 Logout</button>';
+  const ws = document.getElementById('portal-workspace');
+  if (tab === 'orders') ws.innerHTML = '<h2 class="text-base font-extrabold">Clothes Orders</h2>' + (shopOrders.map((o, i) => `<div class="${box}"><div><b>${clean(o.customer)}</b><div>${o.items} • ${formatPrice(o.total)}</div></div>${o.status === 'Delivered' ? '<b>Delivered</b>' : `<button onclick="advanceShopOrder(${i})" class="${btn}">${o.status} → Next</button>`}</div>`).join('') || '<p class="text-xs">No orders yet.</p>');
+  else if (tab === 'stock') ws.innerHTML = `<h2 class="text-base font-extrabold">Clothes & Stock</h2><div class="flex flex-wrap gap-2"><input id="new-item-name" placeholder="Item name" class="${input}"><input id="new-item-price" type="number" placeholder="Price KES" class="${input}"><select id="new-item-cat" class="${input}">${['Shoes', 'Men', 'Women', 'Kids', 'Accessories'].map(c => `<option>${c}</option>`).join('')}</select><input id="new-item-photo" type="file" accept="image/*" aria-label="Item photo" class="${input}"><input id="new-item-sizes" placeholder="Sizes e.g. S,M,L" class="${input}"><button onclick="addStock()" class="${btn}">+ Add</button></div>` +
+    SHOP.map((p, i) => `<div class="${box}"><span class="flex-1">${p.icon} <b>${p.name}</b></span><input type="number" aria-label="Price in KES" value="${p.price}" onchange="setPrice(${i}, this.value)" class="${input} w-24"><button onclick="toggleStock(${i})" class="${btn}">${p.soldOut ? 'Sold Out' : 'In Stock'}</button></div>`).join('');
+  else ws.innerHTML = `<h2 class="text-base font-extrabold">${clean(currentUser.company || currentUser.name)} — Seller Hub</h2><p class="text-sm">${shopOrders.filter(o => o.status !== 'Delivered').length} open orders • ${SHOP.filter(p => !p.soldOut).length} items in stock</p>`;
+}
+
+/* ---------- shared by restaurant and clothes sellers ---------- */
+// Shrinks the chosen photo so it fits in browser storage.
+function readPhoto(inputId, done) {
+  const file = document.getElementById(inputId)?.files[0];
+  if (!file) return done('');
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 320 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = img.width * k; c.height = img.height * k;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src); done(c.toDataURL('image/jpeg', 0.75));
+  };
+  img.onerror = () => showToast('That photo could not be read', 'error');
+  img.src = URL.createObjectURL(file);
+}
+// Each restaurant partner gets their own restaurant, created the first time they open their menu.
+function myRestaurant() {
+  const owner = currentUser.email.toLowerCase();
+  let r = restaurants.find(x => x.owner === owner);
+  if (!r) {
+    r = { id: 'r-' + Date.now(), owner, name: clean(currentUser.company || currentUser.name), rating: 'New', category: 'Food', time: '30-45 min', menu: [],
+      img: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><rect width="400" height="160" fill="#d1fae5"/><text x="200" y="105" font-size="70" text-anchor="middle">🍽️</text></svg>') };
+    restaurants.push(r); lsSet('acacia_restaurants', restaurants); renderRestaurants();
+  }
+  return r;
+}
+
+;
+/* acacia-support.js - customer-side live chat with the Acacia developer panel (Support Hub).
+   Upload this file in the SAME folder as each app's index.html (Books, CRM, Sell, Expenses, Payroll, Projects).
+   Defines window.acxOpenSupportPanel(). Messages are stored in Supabase (acacia_tickets / acacia_ticket_messages)
+   through the acx_ticket_* functions from acacia_support_chat.sql, and appear in the panel under Support. */
+(function () {
+  'use strict';
+  if (window.__acxSupport) return;
+  window.__acxSupport = true;
+
+  var root = null, view = 'list', current = null, timer = null, lastCount = -1, sending = false;
+  var tickets = [], msgs = [];
+
+  function cfg() {
+    var A = window.AcaciaCloud || {};
+    return { url: window.__SUPA_URL__ || A.URL, key: window.__SUPA_KEY__ || A.KEY };
+  }
+  function session() {
+    var s = null;
+    try { s = window.acxSession && window.acxSession(); } catch (e) {}
+    if (!s || !s.companyId) return null;
+    var o = s.obj || {};
+    var email = String(o.email || o.username || o.user || o.login || '').trim().toLowerCase();
+    return {
+      companyId: String(s.companyId),
+      companyName: String(o.companyName || o.company || o.companyname || ''),
+      name: String(o.name || o.fullName || o.fullname || o.displayName || o.username || email || 'Customer'),
+      email: email,
+      app: String(window.ACX_APP || 'Books')
+    };
+  }
+  function rpc(fn, args) {
+    var c = cfg();
+    if (!c.url || !c.key) return Promise.reject(new Error('Support is not connected to the cloud yet.'));
+    return fetch(c.url + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: { apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+        if (!r.ok) throw new Error((j && (j.message || j.hint)) || ('Request failed (' + r.status + ')'));
+        return j;
+      });
+    });
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function ago(d) {
+    var m = Math.round((Date.now() - new Date(d).getTime()) / 60000);
+    if (m < 2) return 'just now'; if (m < 90) return m + ' min ago';
+    var h = Math.round(m / 60); if (h < 36) return h + ' h ago';
+    return Math.round(h / 24) + ' d ago';
+  }
+
+  function css() {
+    if (document.getElementById('acxsCss')) return;
+    var st = document.createElement('style'); st.id = 'acxsCss';
+    st.textContent =
+      '#acxsRoot{position:fixed;right:18px;bottom:18px;width:370px;max-width:calc(100vw - 24px);height:540px;max-height:calc(100vh - 36px);z-index:2147483200;background:#fff;color:#111;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;border:1px solid #e5e7eb}' +
+      '#acxsRoot *{box-sizing:border-box}' +
+      '.acxs-h{background:#22615D;color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px}' +
+      '.acxs-h b{flex:1;font-size:15px}.acxs-h small{display:block;opacity:.8;font-weight:400;font-size:11px}' +
+      '.acxs-h button{background:transparent;border:0;color:#fff;font-size:18px;cursor:pointer;padding:2px 6px;border-radius:6px}' +
+      '.acxs-h button:hover{background:rgba(255,255,255,.18)}' +
+      '.acxs-b{flex:1;overflow:auto;padding:12px;background:#f7f7f5}' +
+      '.acxs-new{width:100%;padding:11px;border:0;border-radius:10px;background:#22615D;color:#fff;font-weight:600;cursor:pointer;margin-bottom:10px}' +
+      '.acxs-item{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}' +
+      '.acxs-item:hover{border-color:#22615D}.acxs-item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.acxs-item .m{font-size:12px;color:#6b7280;margin-top:2px;display:flex;gap:8px;align-items:center}' +
+      '.acxs-pill{font-size:11px;padding:1px 8px;border-radius:999px;background:#e5e7eb;color:#374151}' +
+      '.acxs-pill.open{background:#dcfce7;color:#166534}.acxs-pill.reply{background:#fee2e2;color:#991b1b}' +
+      '.acxs-row{display:flex;margin:6px 0}.acxs-row.me{justify-content:flex-end}' +
+      '.acxs-msg{max-width:82%;padding:8px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;background:#fff;border:1px solid #e5e7eb}' +
+      '.acxs-row.me .acxs-msg{background:#22615D;color:#fff;border-color:#22615D}' +
+      '.acxs-msg small{display:block;font-size:10px;opacity:.65;margin-top:3px}' +
+      '.acxs-empty{color:#6b7280;text-align:center;padding:22px 10px;font-size:13px}' +
+      '.acxs-f{padding:10px;border-top:1px solid #e5e7eb;background:#fff;display:flex;gap:8px;align-items:flex-end}' +
+      '.acxs-f textarea{flex:1;resize:none;border:1px solid #d1d5db;border-radius:10px;padding:8px 10px;font:inherit;max-height:100px;outline:none}' +
+      '.acxs-f textarea:focus{border-color:#22615D}' +
+      '.acxs-f button{border:0;background:#22615D;color:#fff;border-radius:10px;padding:9px 14px;font-weight:600;cursor:pointer}' +
+      '.acxs-f button:disabled{opacity:.5;cursor:default}' +
+      '.acxs-err{color:#b91c1c;font-size:12px;padding:6px 12px;background:#fef2f2}';
+    document.head.appendChild(st);
+  }
+
+  function build() {
+    css();
+    if (root) root.remove();
+    root = document.createElement('div'); root.id = 'acxsRoot';
+    document.body.appendChild(root);
+  }
+  function close() {
+    stopPoll();
+    if (root) { root.remove(); root = null; }
+  }
+  function stopPoll() { if (timer) { clearInterval(timer); timer = null; } }
+  function startPoll(fn, ms) { stopPoll(); timer = setInterval(fn, ms); }
+  function setErr(t) {
+    var e = root && root.querySelector('.acxs-err');
+    if (e) { e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; }
+  }
+
+  /* ---------- list view ---------- */
+  function showList() {
+    view = 'list'; current = null; lastCount = -1;
+    var s = session();
+    root.innerHTML =
+      '<div class="acxs-h"><b>Acacia Support<small>Chat with the developer team</small></b><button id="acxsX" title="Close">&times;</button></div>' +
+      '<div class="acxs-b" id="acxsBody"><div class="acxs-empty">Loading your conversations...</div></div><div class="acxs-err" style="display:none"></div>';
+    root.querySelector('#acxsX').onclick = close;
+    var load = function () {
+      rpc('acx_ticket_list', { p_company: s.companyId, p_email: s.email }).then(function (rows) {
+        tickets = rows || [];
+        if (view !== 'list') return;
+        if (!tickets.length && lastCount === -1) { lastCount = 0; return openThread(null); }
+        lastCount = tickets.length; drawList();
+      }).catch(function (e) {
+        if (view !== 'list') return;
+        var b = root.querySelector('#acxsBody');
+        if (b && lastCount === -1) b.innerHTML = '<div class="acxs-empty">Could not load conversations.<br><small>' + esc(e.message) + '</small><br><br>Ask the developer to run <b>acacia_support_chat.sql</b> in Supabase.</div>';
+      });
+    };
+    load(); startPoll(load, 8000);
+  }
+  function drawList() {
+    var b = root.querySelector('#acxsBody'); if (!b) return;
+    b.innerHTML = '<button class="acxs-new" id="acxsNew">+ New conversation</button>' +
+      tickets.map(function (t) {
+        var reply = t.status !== 'resolved' && t.last_sender === 'support';
+        return '<div class="acxs-item" data-id="' + esc(t.id) + '"><div class="t">' + esc(t.subject || 'Support request') + '</div>' +
+          '<div class="m"><span class="acxs-pill ' + (reply ? 'reply' : (t.status === 'resolved' ? '' : 'open')) + '">' +
+          (reply ? 'New reply' : (t.status === 'resolved' ? 'Resolved' : 'Open')) + '</span><span>' + ago(t.updated_at) + '</span></div></div>';
+      }).join('');
+    b.querySelector('#acxsNew').onclick = function () { openThread(null); };
+    [].forEach.call(b.querySelectorAll('.acxs-item'), function (el) {
+      el.onclick = function () {
+        var id = el.getAttribute('data-id');
+        openThread(tickets.filter(function (t) { return String(t.id) === id; })[0]);
+      };
+    });
+  }
+
+  /* ---------- thread view ---------- */
+  function openThread(t) {
+    view = 'thread'; current = t || null; msgs = []; lastCount = -1;
+    var s = session(), hasList = tickets.length > 0;
+    root.innerHTML =
+      '<div class="acxs-h">' + (hasList ? '<button id="acxsBack" title="Back">&larr;</button>' : '') +
+      '<b>' + esc(t ? (t.subject || 'Support request') : 'New conversation') + '<small>' + esc(s.app) + '</small></b><button id="acxsX" title="Close">&times;</button></div>' +
+      '<div class="acxs-b" id="acxsBody"></div><div class="acxs-err" style="display:none"></div>' +
+      '<div class="acxs-f"><textarea id="acxsIn" rows="1" placeholder="Type your message..."></textarea><button id="acxsSend">Send</button></div>';
+    root.querySelector('#acxsX').onclick = close;
+    var back = root.querySelector('#acxsBack'); if (back) back.onclick = showList;
+    var ta = root.querySelector('#acxsIn');
+    ta.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+    root.querySelector('#acxsSend').onclick = send;
+    drawThread();
+    if (t) { pull(); startPoll(pull, 4000); } else stopPoll();
+    setTimeout(function () { ta.focus(); }, 50);
+  }
+  function drawThread() {
+    var b = root && root.querySelector('#acxsBody'); if (!b) return;
+    if (!msgs.length) {
+      b.innerHTML = '<div class="acxs-empty">' + (current ? 'No messages yet.' : 'Hi! Tell us what you need help with and a developer will reply here.') + '</div>';
+      return;
+    }
+    b.innerHTML = msgs.map(function (m) {
+      var me = m.sender === 'customer';
+      return '<div class="acxs-row ' + (me ? 'me' : '') + '"><div class="acxs-msg">' + esc(m.body) +
+        '<small>' + (me ? 'You' : 'Support') + ' &middot; ' + ago(m.created_at) + '</small></div></div>';
+    }).join('');
+    b.scrollTop = b.scrollHeight;
+  }
+  function pull() {
+    if (!current || view !== 'thread') return;
+    var s = session(); if (!s) return;
+    rpc('acx_ticket_messages', { p_ticket: current.id, p_email: s.email }).then(function (rows) {
+      rows = rows || [];
+      if (view !== 'thread' || rows.length === lastCount) return;
+      lastCount = rows.length; msgs = rows; drawThread();
+    }).catch(function () {});
+  }
+  function send() {
+    if (sending) return;
+    var ta = root.querySelector('#acxsIn'), btn = root.querySelector('#acxsSend');
+    var text = (ta.value || '').trim(); if (!text) return;
+    var s = session();
+    if (!s || !s.email) { setErr('Please sign in again, then reopen support.'); return; }
+    sending = true; btn.disabled = true; setErr('');
+    var p;
+    if (current) {
+      p = rpc('acx_ticket_post', { p_ticket: current.id, p_email: s.email, p_body: text });
+    } else {
+      var subject = text.replace(/\s+/g, ' ').slice(0, 70);
+      p = rpc('acx_ticket_create', {
+        p_company: s.companyId, p_company_name: s.companyName, p_app: s.app,
+        p_name: s.name, p_email: s.email, p_subject: subject, p_body: text
+      }).then(function (id) { current = { id: id, subject: subject, status: 'open' }; });
+    }
+    p.then(function () {
+      ta.value = ''; sending = false; btn.disabled = false;
+      msgs.push({ sender: 'customer', body: text, created_at: new Date().toISOString() });
+      lastCount = msgs.length; drawThread();
+      var h = root.querySelector('.acxs-h b'); if (h && current) h.firstChild.nodeValue = current.subject || 'Support request';
+      startPoll(pull, 4000);
+    }).catch(function (e) {
+      sending = false; btn.disabled = false;
+      setErr('Could not send: ' + e.message);
+    });
+  }
+
+  /* ---------- public entry ---------- */
+  window.acxOpenSupportPanel = function () {
+    var s = session();
+    build();
+    if (!s || !s.email) {
+      root.innerHTML = '<div class="acxs-h"><b>Acacia Support</b><button id="acxsX">&times;</button></div>' +
+        '<div class="acxs-b"><div class="acxs-empty">Please sign in to chat with support.</div></div>';
+      root.querySelector('#acxsX').onclick = close;
+      return;
+    }
+    showList();
+  };
+  window.acxCloseSupportPanel = close;
+})();
+
+;
+/* Acacia Support popup (Acacia Rider & Food) - same look and help options as Acacia Books: a "Support" button, then Navigate, AI Assistant, Chat, Email.
+   Self-contained: injects its own styles and button. The Navigate list is read from this app's own left sidebar, so it always matches the menu. */
+(function () {
+  'use strict';
+  if (window.__acxHelp) return; window.__acxHelp = true;
+  var CFG = {
+    app: "Rider", title: "Acacia Rider & Food", email: "developeracaciabooks@gmail.com,adminacaciabooks@gmail.com",
+    nav: "#nav-ride-btn, #nav-food-btn, #nav-clothes-btn, #nav-portal-btn, #nav-admin-btn, header button[title]", skip: ".hidden, #currency-btn, [title='Log out']", active: ".none",
+    general: [{"module": "Booking a ride", "keywords": ["ride", "book", "pickup", "dropoff", "fare"], "answer": "Open <b>Ride</b>, set your pickup and drop-off, choose a ride type and payment, then confirm."}, {"module": "Ordering food", "keywords": ["food", "order", "restaurant", "cart", "delivery"], "answer": "Open <b>Food</b>, pick a restaurant, add dishes to your cart, then check out."}, {"module": "Wallet and payments", "keywords": ["wallet", "pay", "payment", "m-pesa", "balance", "split"], "answer": "Tap the wallet in the top bar, or open it from your hub."}]
+  };
+  CFG.screens = [];
+  var KB = [], NAVEL = {}, history = [];
+  function $(id) { return document.getElementById(id); }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // Rider's login has no password check, so chats are tied to a random ID kept on this device,
+  // never to the typed email (otherwise anyone could type it and read that person's chats).
+  var deviceId;
+  try { deviceId = localStorage.getItem('acx_rider_chat_id'); } catch (e) {}
+  if (!deviceId) {
+    deviceId = 'rider-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '@device.acacia';
+    try { localStorage.setItem('acx_rider_chat_id', deviceId); } catch (e) {}
+  }
+  window.acxSession = function () {
+    var u = null;
+    try { u = currentUser; } catch (e) {}
+    return { companyId: 'acacia-rider', obj: { companyName: 'Acacia Rider & Food', email: deviceId, name: u ? u.name + ' (' + u.email + ')' : 'Guest rider' } };
+  };
+
+  /* ---------- app hooks ---------- */
+  function loggedIn() { return true; } // guests can get help too
+  function navItems() {
+    var out = [], seen = {};
+    Array.prototype.forEach.call(document.querySelectorAll(CFG.nav), function (el) {
+      if (CFG.skip && el.matches(CFG.skip)) return;
+      var t = (el.title || el.textContent.trim() || '').replace(/\s+/g, ' ').trim().replace(/\s*\d+$/, '').trim();
+      if (!t || t.length > 40 || seen[t]) return; seen[t] = 1;
+      out.push({ el: el, label: t });
+    });
+    return out;
+  }
+  function refreshKB() {
+    NAVEL = {};
+    var rows = navItems();
+    CFG.screens = rows.map(function (r, i) { var id = 'n' + i; NAVEL[id] = r.el; return { id: id, module: r.label, el: r.el }; });
+    KB = CFG.screens.map(function (s) {
+      var m = s.module.toLowerCase();
+      return { module: s.module, tab: s.id, keywords: [m, 'navigate ' + m, 'open ' + m, 'where is ' + m],
+        answer: '\ud83d\udccd <b>' + esc(s.module) + '</b>\n\nHow to get there:\nClick <b>' + esc(s.module) + '</b>.' };
+    }).concat(CFG.general || []);
+  }
+  function currentScreen() {
+    for (var i = 0; i < CFG.screens.length; i++) { var el = CFG.screens[i].el; if (el && el.matches && el.matches(CFG.active)) return CFG.screens[i]; }
+    return null;
+  }
+  function go(id) {
+    try { var el = NAVEL[id]; if (el) el.click(); } catch (e) { console.error(e); }
+    $('acxhPop').classList.remove('open');
+  }
+  refreshKB();
+
+  /* ---------- styles + markup ---------- */
+  var css = '' +
+    '#acxhFab{position:fixed;right:16px;bottom:96px;z-index:45;padding:6px 14px;border-radius:9999px;border:0;background:#1e3a8a;color:#fff;font:600 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 25px 50px -12px rgba(0,0,0,.25);display:block;transition:transform .15s,background .15s}' +
+    '#acxhFab:hover{background:#1e40af;transform:scale(1.05)}' +
+    '#acxhPop{position:fixed;right:16px;bottom:140px;z-index:46;width:384px;max-width:calc(100vw - 24px);max-height:calc(100vh - 160px);overflow-y:auto!important;background:#fff;color:#0f172a;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 25px 50px -12px rgba(0,0,0,.25);overflow:hidden;display:none;flex-direction:column;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}' +
+    '#acxhPop.open{display:flex}' +
+    '#acxhPop *{box-sizing:border-box}' +
+    '.acxh-head{display:flex;align-items:center;justify-content:space-between;padding:12px;background:#fff;border-bottom:1px solid #e5e7eb;box-shadow:0 4px 6px -1px rgba(0,0,0,.1)}' +
+    '.acxh-who{display:flex;align-items:center;gap:10px}.acxh-av{position:relative;width:32px;height:32px;border-radius:50%;background:#f3f4f6;border:1px solid #d1d5db;display:flex;align-items:center;justify-content:center;font-size:14px}' +
+    '.acxh-av i{position:absolute;right:0;bottom:0;width:10px;height:10px;background:#34d399;border:2px solid #fff;border-radius:50%}' +
+    '.acxh-head b{display:block;font-size:14px;font-weight:700;letter-spacing:.025em;line-height:1;color:#000}.acxh-head small{display:block;color:#6b7280;font-size:12px;line-height:1.2;margin-top:2px}' +
+    '.acxh-x{border:0;background:none;color:#64748b;font-size:16px;cursor:pointer;width:28px;height:28px;border-radius:8px}.acxh-x:hover{background:#f1f5f9;color:#000}' +
+    '.acxh-ctx{display:none;justify-content:space-between;gap:8px;background:#eff6ff;border-bottom:1px solid #dbeafe;color:#1e3a8a;padding:6px 12px;font-size:12.5px}' +
+    '.acxh-ctx.show{display:flex}.acxh-ctx button{border:0;background:none;color:#1e3a8a;font-weight:600;text-decoration:underline;cursor:pointer;font-size:12.5px}' +
+    '.acxh-pane{display:none;flex-direction:column}.acxh-pane.show{display:flex}' +
+    '.acxh-menu{padding:12px;background:#f8fafc}.acxh-menu p{margin:0 0 8px;color:#64748b;font-size:13px}' +
+    '.acxh-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}' +
+    '.acxh-card{display:flex;flex-direction:column;gap:2px;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;cursor:pointer;font:inherit;box-shadow:0 1px 2px rgba(0,0,0,.05)}' +
+    '.acxh-card:hover{background:#eff6ff;border-color:#93c5fd}.acxh-card b{font-size:13.5px}.acxh-card span{color:#64748b;font-size:12px}' +
+    '.acxh-bar{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1px solid #e2e8f0;background:#fff}' +
+    '.acxh-back{border:0;background:none;color:#475569;font-weight:600;cursor:pointer;padding:4px 6px;border-radius:6px;font-size:13px}.acxh-back:hover{background:#f1f5f9}' +
+    '.acxh-bar input,.acxh-send input{flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;font:inherit;font-size:13.5px;min-width:0;background:#f8fafc;color:#0f172a}' +
+    '.acxh-bar input:focus,.acxh-send input:focus{outline:2px solid #2563eb;background:#fff}' +
+    '.acxh-list{height:300px;overflow-y:auto;padding:8px;background:#f8fafc;display:flex;flex-direction:column;gap:6px}' +
+    '.acxh-item{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:9px 10px;cursor:pointer;font:inherit;font-weight:600;color:#0f172a}' +
+    '.acxh-item:hover{background:#eff6ff;border-color:#93c5fd}.acxh-item i{color:#94a3b8;font-style:normal}' +
+    '.acxh-box{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;line-height:1.5}' +
+    '.acxh-go{display:block;width:100%;margin-top:8px;background:#1e3a8a;color:#fff;border:0;border-radius:8px;padding:8px 10px;font:inherit;font-weight:600;cursor:pointer}.acxh-go:hover{background:#1d4ed8}' +
+    '.acxh-msgs{height:260px;overflow-y:auto;padding:10px;background:#f8fafc;display:flex;flex-direction:column;gap:8px}' +
+    '.acxh-me{align-self:flex-end;background:#1e3a8a;color:#fff;border-radius:10px;padding:8px 10px;max-width:85%}' +
+    '.acxh-bot{align-self:flex-start;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;max-width:90%;line-height:1.5}' +
+    '.acxh-send{display:flex;gap:6px;padding:8px;border-top:1px solid #e2e8f0;background:#fff}' +
+    '.acxh-send button{border:0;background:#1e3a8a;color:#fff;border-radius:8px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer}' +
+    '.acxh-esc{display:none;gap:6px;padding:0 8px 8px;background:#fff}.acxh-esc.show{display:flex}' +
+    '.acxh-esc button{flex:1;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px;font:inherit;font-size:12.5px;cursor:pointer}.acxh-esc button:hover{background:#f1f5f9}';
+
+  function build() {
+    var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    var fab = document.createElement('button');
+    fab.id = 'acxhFab'; fab.type = 'button'; fab.title = 'Help & Support'; fab.textContent = 'Support';
+    var pop = document.createElement('div'); pop.id = 'acxhPop';
+    pop.innerHTML =
+      '<div class="acxh-head"><div class="acxh-who"><div class="acxh-av">🤖<i></i></div><div><b>Acacia Support</b><small>How can we help?</small></div></div><button class="acxh-x" data-a="close" type="button">✕</button></div>' +
+      '<div class="acxh-ctx" id="acxhCtx"></div>' +
+      '<div class="acxh-pane acxh-menu show" id="acxhMenu"><p>Pick how you\'d like help:</p><div class="acxh-grid">' +
+        '<button class="acxh-card" data-a="nav" type="button"><span>🧭</span><b>Navigate</b><span>Find any module & how to get there</span></button>' +
+        '<button class="acxh-card" data-a="ai" type="button"><span>🤖</span><b>AI Assistant</b><span>Ask a question, get an instant answer</span></button>' +
+        '<button class="acxh-card" data-a="chat" type="button"><span>💬</span><b>Chat</b><span>Live chat with our team</span></button>' +
+        '<button class="acxh-card" data-a="email" type="button"><span>✉️</span><b>Email</b><span>Send us an email about this screen</span></button>' +
+      '</div></div>' +
+      '<div class="acxh-pane" id="acxhNav"><div class="acxh-bar"><button class="acxh-back" data-a="menu" type="button">← Back</button><input id="acxhSearch" placeholder="Search modules…" autocomplete="off"></div><div class="acxh-list" id="acxhRes"></div></div>' +
+      '<div class="acxh-pane" id="acxhAI"><div class="acxh-bar"><button class="acxh-back" data-a="menu" type="button">← Back</button><b style="font-size:13px">🤖 AI Assistant</b></div><div class="acxh-msgs" id="acxhMsgs"></div>' +
+        '<div class="acxh-esc" id="acxhEsc"><button data-a="email" type="button">✉️ Email support</button><button data-a="chat" type="button">💬 Chat with us</button></div>' +
+        '<form class="acxh-send" id="acxhForm"><input id="acxhQ" placeholder="Ask about ' + esc(CFG.title) + '…" autocomplete="off"><button type="submit">Send</button></form></div>';
+    document.body.appendChild(fab); document.body.appendChild(pop);
+
+    fab.addEventListener('click', toggle);
+    pop.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-a],[data-m],[data-go]'); if (!t) return;
+      if (t.dataset.go) return go(t.dataset.go);
+      if (t.dataset.m) return showDetail(t.dataset.m);
+      var a = t.dataset.a;
+      if (a === 'close') pop.classList.remove('open');
+      else if (a === 'menu') show('menu');
+      else if (a === 'nav') show('nav');
+      else if (a === 'ai') show('ai');
+      else if (a === 'chat') openChat();
+      else if (a === 'email') openEmail();
+      else if (a === 'ctx') { show('nav'); showDetail(t.dataset.name); }
+    });
+    $('acxhSearch').addEventListener('input', function () { renderList(this.value); });
+    $('acxhForm').addEventListener('submit', function (e) { e.preventDefault(); ask(); });
+    setInterval(function () { fab.style.display = loggedIn() ? 'block' : 'none'; if (!loggedIn()) pop.classList.remove('open'); }, 1000);
+  }
+
+  function show(mode) {
+    ['Menu', 'Nav', 'AI'].forEach(function (n) { $('acxh' + n).classList.remove('show'); });
+    if (mode === 'nav') { $('acxhNav').classList.add('show'); $('acxhSearch').value = ''; renderList(''); $('acxhSearch').focus(); }
+    else if (mode === 'ai') { $('acxhAI').classList.add('show'); initAI(); $('acxhQ').focus(); }
+    else $('acxhMenu').classList.add('show');
+  }
+  function toggle() {
+    var pop = $('acxhPop'), opening = !pop.classList.contains('open');
+    pop.classList.toggle('open');
+    if (opening) { updateCtx(); show('menu'); }
+  }
+  function updateCtx() { refreshKB();
+    var bar = $('acxhCtx'), s = currentScreen();
+    if (!s) { bar.className = 'acxh-ctx'; bar.innerHTML = ''; return; }
+    bar.className = 'acxh-ctx show';
+    bar.innerHTML = '<span>📍 You\'re in <b>' + esc(s.module) + '</b></span><button data-a="ctx" data-name="' + esc(s.module) + '" type="button">Get help with this</button>';
+  }
+
+  /* ---------- navigate ---------- */
+  function renderList(q) {
+    var t = (q || '').toLowerCase().trim(), box = $('acxhRes');
+    var rows = KB.filter(function (e) { return e.tab && (!t || e.module.toLowerCase().indexOf(t) > -1 || e.keywords.some(function (k) { return k.toLowerCase().indexOf(t) > -1; })); });
+    box.innerHTML = rows.length ? rows.map(function (e) { return '<button class="acxh-item" data-m="' + esc(e.module) + '" type="button"><span>' + esc(e.module) + '</span><i>›</i></button>'; }).join('')
+      : '<div style="text-align:center;color:#94a3b8;padding:30px 0">No matching screens. Try a shorter keyword.</div>';
+  }
+  function showDetail(name) {
+    var e = KB.filter(function (x) { return x.module === name; })[0]; if (!e) return;
+    $('acxhRes').innerHTML = '<div class="acxh-box"><button class="acxh-back" data-a="nav" type="button" style="padding:0 0 6px">← All screens</button><div>' + e.answer.replace(/\n/g, '<br>') + '</div>' +
+      (e.tab ? '<button class="acxh-go" data-go="' + esc(e.tab) + '" type="button">Take me there →</button>' : '') + '</div>';
+  }
+
+  /* ---------- AI assistant ---------- */
+  function initAI() {
+    var m = $('acxhMsgs'); if (m.childNodes.length) return;
+    m.innerHTML = '<div class="acxh-bot">👋 <b>Hello!</b> I\'m Acacia AI Support. Ask me how to do something in ' + esc(CFG.title) + ', or where to find a screen.</div>';
+  }
+  function say(who, html, tab) {
+    var m = $('acxhMsgs'), d = document.createElement('div');
+    d.className = who === 'me' ? 'acxh-me' : 'acxh-bot';
+    d.innerHTML = html + (tab ? '<button class="acxh-go" data-go="' + esc(tab) + '" type="button">📍 Take me there</button>' : '');
+    m.appendChild(d); m.scrollTop = m.scrollHeight; return d;
+  }
+  function search(q) {
+    var n = (q || '').toLowerCase(), best = null, score = 0;
+    KB.forEach(function (e) {
+      var s = 0;
+      e.keywords.forEach(function (k) { k = k.toLowerCase(); if (n.indexOf(k) > -1) s += k.indexOf(' ') > -1 ? 2 : 1; });
+      if (s > score) { score = s; best = e; }
+    });
+    return best;
+  }
+  async function ask() {
+    var inp = $('acxhQ'), q = inp.value.trim(); if (!q) return;
+    inp.value = ''; say('me', esc(q)); history.push({ role: 'user', text: q });
+    var hit = search(q), esc_ = $('acxhEsc');
+    if (hit) { history.push({ role: 'assistant', text: hit.answer }); say('bot', hit.answer.replace(/\n/g, '<br>'), hit.tab); esc_.classList.remove('show'); return; }
+    var typing = say('bot', '…');
+    try {
+      var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 5000);
+      var r = await fetch('/api/support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, history: history, app: CFG.app }), signal: ctl.signal });
+      clearTimeout(t);
+      if (!r.ok) throw new Error('bad');
+      var j = await r.json();
+      if (j.supportRequired || !j.answer) throw new Error('none');
+      history.push({ role: 'assistant', text: j.answer });
+      typing.innerHTML = esc(j.answer).replace(/\n/g, '<br>'); esc_.classList.remove('show');
+    } catch (e) {
+      typing.innerHTML = 'I couldn\'t find an exact answer for that.<br><br>Please contact our support team below.';
+      esc_.classList.add('show');
+    }
+    $('acxhMsgs').scrollTop = $('acxhMsgs').scrollHeight;
+  }
+
+  /* ---------- email + live chat ---------- */
+  function openEmail() {
+    var s = currentScreen(), n = s ? CFG.title + ' – ' + s.module : CFG.title;
+    var subj = encodeURIComponent('Support request - ' + n);
+    var body = encodeURIComponent('Hi Acacia support team,\n\nI need help with: ' + n + '\n\n(Describe your issue here)\n');
+    window.location.href = 'mailto:' + CFG.email + '?subject=' + subj + '&body=' + body;
+  }
+  function openChat() {
+    var start = function () { $('acxhPop').classList.remove('open'); window.acxOpenSupportPanel(); };
+    if (window.acxOpenSupportPanel) return start();
+    try {
+      var A = window.AcaciaCloud;
+      window.ACX_APP = CFG.app;
+      if (A && A.URL && !window.__SUPA_URL__) { window.__SUPA_URL__ = A.URL; window.__SUPA_KEY__ = A.KEY; }
+      window.acxSession = window.acxSession || function () { try { return CURRENT_USER && CURRENT_USER.companyId ? { companyId: String(CURRENT_USER.companyId), obj: CURRENT_USER } : null; } catch (e) { return null; } };
+    } catch (e) {}
+    var s = document.createElement('script'); s.src = 'acacia-support.js';
+    s.onload = function () { if (window.acxOpenSupportPanel) start(); else alert('Support chat loaded but did not start correctly. Please refresh and try again, or use Email.'); };
+    s.onerror = function () { alert('Live chat is not available in this app yet. Please use Email, or ask the AI Assistant.'); };
+    document.head.appendChild(s);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
+})();
+
+;
+// Install support. Works only when the app is served over https (or localhost).
+(function () {
+    'use strict';
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+        navigator.serviceWorker.register('sw.js').catch(err => console.warn('Offline support unavailable:', err));
+    }
+
+    // Floating "Install app" pill with a close button, the same as in Acacia POS.
+    // It sits above the Support button and under drawers and pop-ups.
+    let prompt = null, button = null;
+    const KEY = 'acx_rider_install_hidden';
+    const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+    const remove = () => { button?.remove(); button = null; };
+    const hidden = () => { try { return !!sessionStorage.getItem(KEY); } catch (e) { return false; } };
+
+    const show = () => {
+        if (button || !document.body || standalone() || hidden()) return;
+        button = document.createElement('div');
+        button.style.cssText = 'position:fixed;right:16px;bottom:140px;z-index:44;display:flex;align-items:center;gap:6px;background:#059669;color:#fff;border-radius:999px;padding:5px 6px;font:600 13px system-ui,Segoe UI,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.28)';
+        button.innerHTML = '<button type="button" style="border:0;background:none;color:inherit;font:inherit;padding:4px 4px 4px 10px;cursor:pointer">Install app</button>' +
+            '<button type="button" data-x aria-label="Hide install button" style="border:0;background:none;color:inherit;font-size:16px;line-height:1;padding:4px 8px;opacity:.85;cursor:pointer">&times;</button>';
+        button.addEventListener('click', async e => {
+            if (e.target.hasAttribute('data-x')) {
+                try { sessionStorage.setItem(KEY, '1'); } catch (x) {}
+                remove();
+                return;
+            }
+            if (!prompt) {
+                // iPhone and some browsers have no install prompt, so say how to do it by hand
+                const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+                alert(ios ? 'To install: tap Share, then "Add to Home Screen".'
+                          : 'To install: open the browser menu, then choose "Install app" or "Add to Home screen".');
+                return;
+            }
+            const p = prompt;
+            prompt = null;
+            remove();
+            p.prompt();
+            await p.userChoice;
+        });
+        document.body.appendChild(button);
+    };
+
+    window.addEventListener('beforeinstallprompt', e => {
+        e.preventDefault();
+        prompt = e;
+        if (document.body) show();
+        else document.addEventListener('DOMContentLoaded', show, { once: true });
+    });
+    // show the button even if the browser never offers its own prompt
+    window.addEventListener('load', () => setTimeout(show, 3000));
+    window.addEventListener('appinstalled', remove);
+})();
