@@ -540,11 +540,11 @@
 
     function renderRestaurants() {
       const q = (document.getElementById('food-search-input')?.value || '').toLowerCase();
-      document.getElementById('restaurants-grid').innerHTML = restaurants.filter(r => r.name.toLowerCase().includes(q)).map(r => `<div onclick="openMenuDrawer('${r.id}')" class="bg-white dark:bg-slate-900 rounded-3xl overflow-hidden border cursor-pointer"><img src="${r.img}" class="w-full h-40 object-cover"/><div class="p-4"><div class="flex justify-between font-extrabold"><span>${r.name}</span><span>★ ${r.rating}</span></div><div class="text-xs text-slate-500 mt-1">${r.category} • ${r.time}</div></div></div>`).join('');
+      document.getElementById('restaurants-grid').innerHTML = restaurants.filter(r => r.name.toLowerCase().includes(q)).map(r => `<div onclick="openMenuDrawer('${r.id}')" class="bg-white dark:bg-slate-900 rounded-3xl overflow-hidden border cursor-pointer"><img src="${photoPath(r.name)}" data-alt="${r.img}" onerror="this.onerror=null;this.src=this.dataset.alt" class="w-full h-40 object-cover"/><div class="p-4"><div class="flex justify-between font-extrabold"><span>${r.name}</span><span>★ ${r.rating}</span></div><div class="text-xs text-slate-500 mt-1">${r.category} • ${r.time}</div></div></div>`).join('');
     }
     function openMenuDrawer(id) {
       const r = restaurants.find(x => x.id === id);
-      document.getElementById('menu-drawer-content').innerHTML = `<img src="${r.img}" class="w-full h-44 object-cover"/><div class="p-4 space-y-3"><h2 class="text-xl font-extrabold">${r.name}</h2>${r.menu.map(m => `<div class="p-3 rounded-2xl border flex justify-between items-center"><div><div class="font-bold text-sm">${m.img ? `<img src="${m.img}" alt="" class="w-16 h-16 rounded-xl object-cover mb-1">` : ''}${m.name}</div><div class="text-xs text-acacia-600 font-bold">${formatPrice(m.priceKES)}</div></div><button ${m.available === false ? 'disabled' : ''} onclick="addToCart('${m.id}','${m.name}',${m.priceKES})" class="px-3 py-1.5 rounded-xl ${m.available === false ? 'bg-slate-300' : 'bg-acacia-600'} text-white text-xs font-bold">${m.available === false ? 'Sold Out' : '+ Add'}</button></div>`).join('')}</div>`;
+      document.getElementById('menu-drawer-content').innerHTML = `<img src="${photoPath(r.name)}" data-alt="${r.img}" onerror="this.onerror=null;this.src=this.dataset.alt" class="w-full h-44 object-cover"/><div class="p-4 space-y-3"><h2 class="text-xl font-extrabold">${r.name}</h2>${r.menu.map(m => `<div class="p-3 rounded-2xl border flex justify-between items-center"><div><div class="font-bold text-sm"><img src="${m.img || photoPath(m.name)}" alt="" onerror="this.remove()" class="w-16 h-16 rounded-xl object-cover mb-1">${m.name}</div><div class="text-xs text-acacia-600 font-bold">${formatPrice(m.priceKES)}</div></div><button ${m.available === false ? 'disabled' : ''} onclick="addToCart('${m.id}','${m.name}',${m.priceKES})" class="px-3 py-1.5 rounded-xl ${m.available === false ? 'bg-slate-300' : 'bg-acacia-600'} text-white text-xs font-bold">${m.available === false ? 'Sold Out' : '+ Add'}</button></div>`).join('')}</div>`;
       openModal('menu-drawer');
     }
     function addToCart(id, name, priceKES) { const e = cart.find(c => c.id === id); if (e) e.qty++; else cart.push({ id, name, priceKES, qty: 1 }); renderCart(); showToast(`${name} added`, 'success'); }
@@ -647,7 +647,7 @@ function renderShop() {
     `<button onclick="pickShopCat('${c}')" class="px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap border ${c === shopCat ? 'bg-emerald-600 text-white' : ''}">${c}</button>`).join('');
   document.getElementById('shop-grid').innerHTML = SHOP.filter(p => !p.soldOut && (shopCat === 'All' || p.cat === shopCat) && (p.name + ' ' + p.cat).toLowerCase().includes(q)).map(p =>
     `<div class="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
-      <div class="h-28 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-5xl overflow-hidden">${p.img ? `<img src="${p.img}" alt="" class="w-full h-full object-cover">` : p.icon}</div>
+      <div class="h-28 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-5xl overflow-hidden"><img src="${p.img || photoPath(p.name)}" alt="${p.name}" data-icon="${p.icon}" onerror="this.replaceWith(this.dataset.icon)" class="w-full h-full object-cover"></div>
       <div class="text-sm font-bold">${p.name}</div><div class="text-xs font-extrabold text-emerald-600">${formatPrice(p.price)}</div>
       <select id="size-${p.id}" aria-label="Size" class="w-full rounded-xl border px-2 py-1.5 text-xs bg-transparent">${p.sizes.map(s => `<option>${s}</option>`).join('')}</select>
       <button onclick="addShopItem('${p.id}')" class="w-full py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold">Add to cart</button></div>`).join('') || '<p class="text-xs">Nothing found.</p>';
@@ -1242,3 +1242,5 @@ function myRestaurant() {
     window.addEventListener('load', () => setTimeout(show, 3000));
     window.addEventListener('appinstalled', remove);
 })();
+
+function photoPath(name) { return 'images/' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.jpg'; }

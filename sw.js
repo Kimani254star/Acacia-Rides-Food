@@ -1,5 +1,5 @@
 // Network first, so updates show at once; the saved copy is used when offline.
-const CACHE = 'acacia-rider-v5';
+const CACHE = 'acacia-rider-v6';
 const FILES = ['./', 'index.html', 'styles.css', 'script.js', 
     'manifest.webmanifest', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
