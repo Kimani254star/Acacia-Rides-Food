@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Acacia Rider & Food — Ride & Delivery Super-App</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#059669">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lato:wght@400;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;700;800&family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Nunito:wght@400;600;700;800&family=Open+Sans:wght@400;600;700&family=Playfair+Display:wght@400;700&family=Poppins:wght@400;500;600;700;800&family=Quicksand:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 min-h-screen pb-20 md:pb-8">
+
+  <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 shrink-0 cursor-pointer" onclick="switchMode('ride')">
+        <div class="w-9 h-9 rounded-xl bg-acacia-600 text-white flex items-center justify-center shadow-sm font-extrabold text-sm">AR</div>
+        <div class="leading-tight">
+          <div class="font-extrabold text-base tracking-tight">Acacia</div>
+          <div class="text-[10px] font-semibold text-acacia-600 dark:text-acacia-400 uppercase tracking-wider">Rider &amp; Food</div>
+        </div>
+      </div>
+
+      <div class="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
+        <button id="nav-ride-btn" onclick="switchMode('ride')" class="px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition bg-slate-900 text-white dark:bg-acacia-600 shadow-sm">
+          <i data-lucide="car" class="w-3.5 h-3.5"></i> Ride
+        </button>
+        <button id="nav-food-btn" onclick="switchMode('food')" class="px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+          <i data-lucide="utensils" class="w-3.5 h-3.5"></i> Food
+        </button>
+        <button id="nav-admin-btn" onclick="switchMode('admin')" class="hidden px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/30">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Admin
+        </button>
+        <button id="nav-portal-btn" onclick="switchMode('portal')" class="hidden px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition text-[#0b4fe6] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30">
+          <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> <span id="nav-portal-label">My Hub</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="currency-btn" onclick="toggleCurrency()" title="Toggle KES / USD" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition">KES</button>
+        <button onclick="openFontStudio()" title="Font Studio (A–Y)" class="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs font-bold">
+          <i data-lucide="type" class="w-3.5 h-3.5 text-acacia-600"></i>
+          <span id="active-font-badge" class="max-w-[78px] truncate">Inter</span>
+        </button>
+        <button onclick="openWalletModal()" title="Acacia Wallet" class="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs font-bold">
+          <i data-lucide="wallet" class="w-3.5 h-3.5 text-acacia-600"></i>
+          <span id="header-wallet-bal">KES 0</span>
+        </button>
+        <button onclick="openActivityModal()" title="Activity History" class="hidden sm:flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="clock" class="w-4 h-4"></i>
+        </button>
+        <button onclick="openCartDrawer()" title="Shopping Cart" class="relative flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+          <span id="header-cart-badge" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-acacia-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+        </button>
+        <button onclick="toggleTheme()" title="Toggle Dark/Light Mode" class="flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i id="theme-icon" data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+        <button id="header-auth-btn" onclick="openAuthModal('login')" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0b4fe6] hover:bg-[#1a5ff5] text-white text-xs font-bold shadow-sm transition">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i>
+          <span id="header-auth-label" class="hidden sm:inline">Sign In</span>
+        </button>
+        <div id="header-user-pill" class="hidden flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+          <div id="header-user-initials" class="w-7 h-7 rounded-lg bg-[#0b4fe6] text-white text-[11px] font-extrabold flex items-center justify-center">AR</div>
+          <div class="hidden md:block leading-tight text-left pr-1">
+            <div id="header-user-name" class="text-[11px] font-extrabold truncate max-w-[90px]">User</div>
+            <div id="header-user-role" class="text-[9px] text-slate-500 dark:text-slate-400 font-semibold">Rider</div>
+          </div>
+          <button onclick="logoutUser()" title="Log out" class="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-600 transition">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6">
+    <!-- RIDE MODE -->
+    <section id="ride-section" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-5 xl:col-span-4 space-y-4">
+        <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h1 class="text-xl font-extrabold tracking-tight">Get a ride</h1>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Kanyariri &amp; Nairobi Metro • Click map to pin</p>
+            </div>
+            <button onclick="openSafetyModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-xs font-bold border border-red-200 dark:border-red-900 hover:bg-red-100 transition">
+              <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i> SOS
+            </button>
+          </div>
+
+          <div class="space-y-2.5 relative">
+            <div class="relative">
+              <div class="flex items-center gap-3 bg-slate-100 dark:bg-slate-800 rounded-2xl px-3.5 py-2.5 border border-transparent focus-within:border-acacia-500 transition">
+                <span class="w-2.5 h-2.5 rounded-full bg-acacia-500 shrink-0"></span>
+                <input id="pickup-input" type="text" value="Kanyariri Center, Nairobi" placeholder="Pickup location" onfocus="showPlaceSuggestions('pickup')" oninput="showPlaceSuggestions('pickup')" class="w-full bg-transparent text-sm font-medium focus:outline-none" />
+                <button onclick="clearLocationInput('pickup')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+              </div>
+              <div id="pickup-suggestions" class="hidden absolute left-0 right-0 mt-1 bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden z-30"></div>
+            </div>
+
+            <div id="stop-input-wrapper" class="hidden">
+              <div class="flex items-center gap-3 bg-amber-50 dark:bg-amber-900/20 rounded-2xl px-3.5 py-2.5 border border-amber-200 dark:border-amber-800">
+                <span class="w-2.5 h-2.5 rotate-45 bg-amber-500 shrink-0"></span>
+                <input id="stop-input" type="text" placeholder="Intermediate stop (e.g. CBD Kencom Stage, Nairobi)" onchange="updateRealMapRoute()" class="w-full bg-transparent text-sm font-medium focus:outline-none" />
+                <button onclick="toggleStopInput(false)" class="text-slate-400 hover:text-red-500 p-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+
+            <div class="relative">
+              <div class="flex items-center gap-3 bg-slate-100 dark:bg-slate-800 rounded-2xl px-3.5 py-2.5 border border-transparent focus-within:border-acacia-500 transition">
+                <span class="w-2.5 h-2.5 rounded-sm bg-slate-900 dark:bg-white shrink-0"></span>
+                <input id="dropoff-input" type="text" value="Westlands Mall, Nairobi" placeholder="Where to?" onfocus="showPlaceSuggestions('dropoff')" oninput="showPlaceSuggestions('dropoff')" class="w-full bg-transparent text-sm font-medium focus:outline-none" />
+                <button onclick="clearLocationInput('dropoff')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+              </div>
+              <div id="dropoff-suggestions" class="hidden absolute left-0 right-0 mt-1 bg-white dark:bg-slate-800 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden z-30"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <button onclick="toggleStopInput(true)" class="flex items-center gap-1 text-acacia-600 dark:text-acacia-400 hover:underline">
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> Add stop
+            </button>
+            <select id="ride-schedule-select" onchange="renderRideTiers()" class="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
+              <option value="Now">Schedule: Now</option>
+              <option value="In 30 min">In 30 min</option>
+              <option value="Tomorrow 07:30">Tomorrow 07:30</option>
+            </select>
+            <button onclick="openSplitFareModal()" class="flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+              <i data-lucide="users" class="w-3.5 h-3.5"></i> Split fare
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button type="button" onclick="useSavedOrPreset('home', 'Kanyariri Market, Nairobi')" class="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Home</button>
+            <button type="button" onclick="saveCurrentPin('home')" class="px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 text-[10px] font-semibold">Save Home</button>
+            <button type="button" onclick="useSavedOrPreset('work', 'CBD Kencom Stage, Nairobi')" class="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Work</button>
+            <button type="button" onclick="saveCurrentPin('work')" class="px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 text-[10px] font-semibold">Save Work</button>
+          </div>
+
+          <div id="ride-tiers-list" class="space-y-2"></div>
+
+          <div class="flex items-center gap-2 text-xs">
+            <select id="ride-payment-select" onchange="selectedPayment = this.value" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
+              <option value="M-Pesa">M-Pesa</option>
+              <option value="Wallet">Wallet</option>
+              <option value="Cash">Cash</option>
+            </select>
+            <input id="mpesa-phone-input" value="0712 345 678" placeholder="M-Pesa phone" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-medium" />
+          </div>
+
+          <button id="request-ride-btn" onclick="startRideBooking()" class="w-full py-3.5 rounded-2xl bg-slate-900 dark:bg-acacia-600 hover:opacity-95 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2">
+            Request Acacia Go
+          </button>
+        </div>
+
+        <div id="active-trip-card" class="hidden bg-white dark:bg-slate-900 rounded-3xl p-5 border-2 border-acacia-500 shadow-lg space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <span id="trip-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-acacia-100 dark:bg-acacia-900/40 text-acacia-700 dark:text-acacia-400 text-[11px] font-bold">Searching for driver...</span>
+              <h3 id="trip-status-title" class="font-extrabold text-base mt-1">Connecting nearby drivers</h3>
+            </div>
+            <span id="trip-eta-badge" class="text-sm font-extrabold text-acacia-600 dark:text-acacia-400">-- min</span>
+          </div>
+          <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div id="trip-progress-bar" class="h-full bg-acacia-500 rounded-full transition-all duration-700" style="width: 15%"></div>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="cancelActiveTrip()" class="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800 transition">Cancel</button>
+            <button onclick="openChatDrawer('James Kamau (Driver)')" class="flex-1 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold transition">Chat Driver</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-7 xl:col-span-8">
+        <div class="relative bg-slate-200 dark:bg-slate-900 rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm h-[420px] sm:h-[540px] lg:h-[620px]">
+          <div id="real-map" class="w-full h-full z-10"></div>
+          <div class="absolute top-4 left-4 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3.5 py-2 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-xs font-bold">
+            <span class="w-2.5 h-2.5 rounded-full bg-acacia-500 animate-pulse"></span>
+            <span id="map-driver-count">6 Acacia drivers nearby</span>
+          </div>
+          <div class="absolute top-4 right-4 z-20 flex items-center gap-1.5">
+            <div class="bg-white/95 dark:bg-slate-900/95 backdrop-blur p-1 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700 flex text-[10px] font-bold">
+              <button onclick="setMapLayer('voyager')" class="px-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">Streets</button>
+              <button onclick="setMapLayer('osm')" class="px-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">OSM</button>
+              <button onclick="setMapLayer('dark')" class="px-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">Dark</button>
+            </div>
+            <button onclick="openSafetyModal()" class="bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3.5 py-2 rounded-2xl shadow-md border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 transition flex items-center gap-1.5 text-xs font-bold">
+              <i data-lucide="shield-alert" class="w-4 h-4"></i>
+              <span class="hidden sm:inline">Safety Center</span>
+            </button>
+          </div>
+          <div class="absolute bottom-4 left-4 right-4 z-20 flex items-center justify-end pointer-events-none">
+            <div id="map-route-stats" class="bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3.5 py-2 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700 text-[11px] font-bold">
+              Est. 11.4 km • 22 min
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOOD MODE -->
+    <section id="food-section" class="hidden space-y-5">
+      <div class="bg-gradient-to-r from-slate-900 via-acacia-900 to-slate-900 text-white rounded-3xl p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-acacia-300 text-[11px] font-bold mb-2">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Use code ACACIA20 for 20% off
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Acacia Food Delivery</h1>
+          <p class="text-sm text-white/75 mt-1">Fresh Kenyan favorites, burgers, pizza &amp; more delivered to your door.</p>
+        </div>
+        <div class="w-full md:w-80 relative">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <input id="food-search-input" type="text" oninput="renderRestaurants()" placeholder="Search restaurants or dishes..." class="w-full pl-10 pr-4 py-3 rounded-2xl bg-white text-slate-900 text-sm font-medium focus:outline-none shadow-sm" />
+        </div>
+      </div>
+      <div id="restaurants-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+
+    <!-- ADMIN CONSOLE (FULL SUBMODULES) -->
+    <section id="admin-section" class="hidden space-y-5">
+      <div class="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white rounded-3xl p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm border border-blue-900/40">
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-amber-300 text-[11px] font-bold mb-2">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Acacia Operations &amp; Governance
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Admin Console</h1>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="exportCommissionCSV()" class="px-4 py-2.5 rounded-2xl bg-acacia-600 text-white text-xs font-bold">Export CSV</button>
+          <button onclick="logoutUser()" class="px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold">Logout</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800"><div class="text-[11px] font-bold text-slate-400">Gross Volume</div><div id="admin-kpi-gross" class="text-2xl font-extrabold mt-1">KES 0</div></div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800"><div class="text-[11px] font-bold text-acacia-600">Commission</div><div id="admin-kpi-comm" class="text-2xl font-extrabold text-acacia-600 mt-1">KES 0</div></div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800"><div class="text-[11px] font-bold text-blue-600">Payouts</div><div id="admin-kpi-payouts" class="text-2xl font-extrabold mt-1">KES 0</div></div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800"><div class="text-[11px] font-bold text-red-600">Blocked Drivers</div><div id="admin-kpi-blocked" class="text-2xl font-extrabold text-red-600 mt-1">0</div></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <aside id="admin-sidebar" class="lg:col-span-3 bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+          <div class="px-3 py-2 flex items-center justify-between">
+            <div>
+              <div class="text-base font-extrabold text-[#0b4fe6]">Admin Acacia</div>
+              <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Operations Suite</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">ADMIN</span>
+          </div>
+
+          <div class="pt-1 pb-1 px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Core</div>
+          <button onclick="switchAdminSub('dashboard')" data-asub="dashboard" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-extrabold bg-[#0b4fe6]/10 text-[#0b4fe6] flex items-center gap-2">🏠 <span>Dashboard</span></button>
+          <button onclick="switchAdminSub('customers')" data-asub="customers" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">👥 <span>Customers</span></button>
+          <button onclick="switchAdminSub('settings')" data-asub="settings" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">⚙️ <span>Settings &amp; Customization</span></button>
+          <button onclick="switchAdminSub('gallery')" data-asub="gallery" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">🖼️ <span>Gallery Management</span></button>
+
+          <div class="pt-2 pb-1 px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Operations</div>
+          <button onclick="switchAdminSub('inquiries')" data-asub="inquiries" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">📥 <span>Inquiries</span></button>
+          <button onclick="switchAdminSub('bookings')" data-asub="bookings" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">🗓️ <span>Bookings Operations</span></button>
+          <button onclick="switchAdminSub('complaints')" data-asub="complaints" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">🚨 <span>Complaints Queue</span></button>
+          <button onclick="switchAdminSub('drivers')" data-asub="drivers" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">🚗 <span>Drivers &amp; Poor-Rating Blocks</span></button>
+
+          <div class="pt-2 pb-1 px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Finance</div>
+          <button onclick="switchAdminSub('quotes')" data-asub="quotes" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">📄 <span>Quotes</span></button>
+          <button onclick="switchAdminSub('invoices')" data-asub="invoices" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">🧾 <span>Invoices</span></button>
+          <button onclick="switchAdminSub('payouts')" data-asub="payouts" class="admin-sub-btn w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">💸 <span>Commission &amp; Payouts</span></button>
+
+          <div class="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+            <button onclick="openFontStudio()" class="w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">🔤 <span>Font Studio (A–Y)</span></button>
+            <button onclick="logoutUser()" class="w-full text-left px-3 py-2.5 rounded-2xl text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2">🚪 <span>Logout</span></button>
+          </div>
+        </aside>
+        <div id="admin-workspace" class="lg:col-span-9 bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4"></div>
+      </div>
+    </section>
+
+    <!-- ROLE PORTAL (FULL SUBMODULES FOR RIDER, DRIVER, RESTAURANT PARTNER) -->
+    <section id="portal-section" class="hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <aside id="portal-sidebar" class="lg:col-span-3 bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1"></aside>
+        <div id="portal-workspace" class="lg:col-span-9 bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SPLIT-SCREEN LOGIN & CREATE ACCOUNT MODAL (RESTORED) -->
+  <div id="auth-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/60 backdrop-blur-sm">
+    <div class="relative w-full max-w-[920px] bg-white rounded-3xl shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-2 max-h-[94vh]">
+      <button onclick="closeModal('auth-modal')" aria-label="Close" class="absolute top-4 right-4 z-20 w-8 h-8 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="relative hidden md:flex flex-col justify-between p-10 text-white overflow-hidden" style="background: linear-gradient(155deg, #0b4fe6 0%, #1a5ff5 100%);">
+        <div class="absolute -bottom-24 -left-20 w-72 h-72 rounded-full bg-white/10 pointer-events-none"></div>
+        <div class="absolute -bottom-16 -right-12 w-56 h-56 rounded-full bg-white/10 pointer-events-none"></div>
+        <div class="absolute top-24 -right-16 w-40 h-40 rounded-full bg-white/5 pointer-events-none"></div>
+
+        <div class="relative z-10 flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white text-[#0b4fe6] flex items-center justify-center font-extrabold text-sm shadow-sm">AR</div>
+          <span class="text-lg font-extrabold tracking-tight">Acacia Rider &amp; Food</span>
+        </div>
+
+        <div class="relative z-10 my-auto py-8">
+          <h2 class="text-4xl font-extrabold tracking-tight leading-tight">Welcome back</h2>
+          <p class="text-base font-bold text-white/95 mt-3">Your whole journey, in one place</p>
+          <p class="text-sm text-white/80 mt-3 leading-relaxed max-w-xs">
+            Rides, food delivery, wallet transfers and saved places stay where you left them. Sign in and carry on.
+          </p>
+        </div>
+
+        <div class="relative z-10 text-xs font-medium text-white/75">
+          Acacia Rider &amp; Food Suite
+        </div>
+      </div>
+
+      <div class="bg-white text-slate-900 p-6 sm:p-8 overflow-y-auto flex flex-col justify-center">
+        <div class="md:hidden flex items-center gap-2.5 mb-5">
+          <div class="w-9 h-9 rounded-xl bg-[#0b4fe6] text-white flex items-center justify-center font-extrabold text-xs">AR</div>
+          <span class="font-extrabold text-base text-slate-900">Acacia Rider &amp; Food</span>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 mb-5 pr-6 md:pr-4">
+          <h2 id="auth-heading" class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">Login</h2>
+          <div class="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
+            <button type="button" id="auth-tab-login" onclick="switchAuthMode('login')" class="px-3 py-1 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm transition">Login</button>
+            <button type="button" id="auth-tab-signup" onclick="switchAuthMode('signup')" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-600 transition">Create account</button>
+          </div>
+        </div>
+
+        <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-3.5">
+          <div>
+            <input id="auth-email" type="email" required placeholder="Email address" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition" />
+          </div>
+
+          <div id="auth-company-wrap" class="hidden">
+            <input id="auth-company" type="text" placeholder="Company / Organization or Phone (optional for Rider)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition" />
+          </div>
+
+          <div>
+            <input id="auth-password" type="password" required placeholder="Password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/30 transition" />
+          </div>
+
+          <div>
+            <select id="auth-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition">
+              <option value="Rider">Rider</option>
+              <option value="Driver">Driver</option>
+              <option value="Restaurant Partner">Restaurant Partner</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none py-0.5">
+            <input id="auth-remember" type="checkbox" checked class="w-4 h-4 rounded accent-[#0b4fe6]" />
+            <span>Remember me</span>
+          </label>
+
+          <div id="auth-fullname-wrap" class="hidden">
+            <input id="auth-fullname" type="text" placeholder="Full name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition" />
+          </div>
+
+          <div id="auth-plan-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <select id="auth-plan" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs font-semibold focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition">
+              <option value="pass">Acacia Pass — KSh 1,200/mo</option>
+              <option value="growth" selected>Growth Suite — KSh 5,200/mo</option>
+              <option value="fleet">Business Fleet — KSh 9,500/mo</option>
+            </select>
+            <select id="auth-billing" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs font-semibold focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition">
+              <option value="yearly" selected>Yearly (Save 20%)</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </div>
+
+          <div id="auth-confirm-wrap" class="hidden">
+            <input id="auth-confirm" type="password" placeholder="Confirm password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0b4fe6] focus:ring-2 focus:ring-[#0b4fe6]/25 transition" />
+          </div>
+
+          <button type="submit" id="auth-submit-btn" class="w-full py-3 rounded-xl bg-[#0b4fe6] hover:bg-[#1a5ff5] text-white font-bold text-sm shadow-md transition">
+            Login
+          </button>
+        </form>
+
+        <p id="auth-switch-text" class="text-xs text-slate-600 mt-4">
+          Don't have an account? <button type="button" onclick="switchAuthMode('signup')" class="font-bold text-slate-900 hover:text-[#0b4fe6] hover:underline">Create account</button>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- FONT STUDIO DRAWER (A–Y FOR ALL ROLES) -->
+  <div id="font-studio-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col">
+      <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-extrabold">Font Studio (A–Y)</h2>
+          <p class="text-[11px] text-slate-500">Available for Admin, Rider, Driver &amp; Partner</p>
+        </div>
+        <button onclick="closeModal('font-studio-drawer')" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-4 border-b border-slate-100 dark:border-slate-800 space-y-2">
+        <div class="flex gap-2">
+          <input id="font-search-input" type="text" oninput="renderFontList()" placeholder="Search fonts..." class="flex-1 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs" />
+          <button onclick="resetTypography()" class="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Reset</button>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span>Size: <strong id="font-size-val">15px</strong></span>
+          <input id="font-size-slider" type="range" min="12" max="22" value="15" oninput="setFontSize(this.value)" class="flex-1 accent-acacia-600" />
+        </div>
+      </div>
+      <div id="font-list-container" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- OTHER MODALS / DRAWERS -->
+  <div id="menu-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm"><div class="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col"><div id="menu-drawer-content" class="flex-1 overflow-y-auto"></div><div class="p-4 border-t flex gap-2"><button onclick="closeModal('menu-drawer')" class="flex-1 py-3 rounded-2xl border text-xs font-bold">Close</button><button onclick="closeModal('menu-drawer'); openCartDrawer();" class="flex-1 py-3 rounded-2xl bg-acacia-600 text-white text-xs font-bold">View Cart</button></div></div></div>
+  <div id="cart-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm"><div class="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col"><div class="p-4 border-b flex items-center justify-between"><h2 class="text-lg font-extrabold">Your Cart</h2><button onclick="closeModal('cart-drawer')"><i data-lucide="x" class="w-4 h-4"></i></button></div><div id="cart-items-container" class="flex-1 overflow-y-auto p-4 space-y-3"></div><div class="p-4 border-t space-y-2 text-xs"><div class="flex gap-2"><input id="promo-input" placeholder="Promo code (e.g. ACACIA20)" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 uppercase" /><button onclick="applyPromoCode()" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-bold">Apply</button></div><div class="flex justify-between font-extrabold text-sm"><span>Total</span><span id="cart-total">KES 0</span></div><button onclick="placeFoodOrder()" class="w-full py-3.5 rounded-2xl bg-acacia-600 text-white font-extrabold text-sm">Place Order</button></div></div></div>
+  <div id="wallet-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"><div class="bg-white dark:bg-slate-900 rounded-3xl p-5 max-w-md w-full shadow-2xl space-y-4"><div class="flex items-center justify-between"><h2 class="text-lg font-extrabold">Acacia Wallet</h2><button onclick="closeModal('wallet-modal')"><i data-lucide="x" class="w-4 h-4"></i></button></div><div class="bg-gradient-to-r from-slate-900 to-acacia-900 text-white p-5 rounded-2xl flex justify-between items-center"><div><div class="text-xs text-white/70">Balance</div><div id="wallet-modal-bal" class="text-2xl font-extrabold">KES 0</div></div><button onclick="topUpWallet()" class="px-4 py-2 rounded-xl bg-acacia-500 text-xs font-bold">+ Top Up</button></div><div class="flex gap-2 text-xs"><input id="p2p-recipient" placeholder="Recipient email/phone" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" /><input id="p2p-amount" type="number" placeholder="KES" class="w-24 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" /><button onclick="sendP2PTransfer()" class="px-3 py-2 rounded-xl bg-[#0b4fe6] text-white font-bold">Send</button></div><div id="wallet-tx-list" class="space-y-2 text-xs max-h-44 overflow-y-auto"></div></div></div>
+  <div id="activity-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"><div class="bg-white dark:bg-slate-900 rounded-3xl p-5 max-w-md w-full shadow-2xl space-y-4 max-h-[85vh] flex flex-col"><div class="flex items-center justify-between"><h2 class="text-lg font-extrabold">Activity History</h2><button onclick="closeModal('activity-modal')"><i data-lucide="x" class="w-4 h-4"></i></button></div><div id="activity-list" class="flex-1 overflow-y-auto space-y-2.5 text-xs"></div></div></div>
+  <div id="split-fare-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"><div class="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4"><div class="flex items-center justify-between"><h2 class="text-lg font-extrabold">Split Fare</h2><button onclick="closeModal('split-fare-modal')"><i data-lucide="x" class="w-4 h-4"></i></button></div><div class="flex items-center justify-between bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl"><span class="text-sm font-bold">Riders</span><div class="flex items-center gap-3"><button onclick="changeSplitCount(-1)" class="w-8 h-8 rounded-xl bg-white dark:bg-slate-700 font-bold">−</button><span id="split-count" class="font-extrabold">2</span><button onclick="changeSplitCount(1)" class="w-8 h-8 rounded-xl bg-white dark:bg-slate-700 font-bold">+</button></div></div><div class="text-center"><div id="split-per-person" class="text-3xl font-extrabold text-acacia-600">KES 225</div></div><div id="split-shares-list" class="space-y-1.5 text-xs"></div></div></div>
+  <div id="safety-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"><div class="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-3"><div class="flex items-center justify-between"><h2 class="text-lg font-extrabold text-red-600">Safety Center</h2><button onclick="closeModal('safety-modal')"><i data-lucide="x" class="w-4 h-4"></i></button></div><button onclick="showToast('Emergency SOS alert sent!', 'error'); closeModal('safety-modal');" class="w-full py-4 rounded-2xl bg-red-600 text-white font-extrabold text-sm">EMERGENCY SOS (999)</button></div></div>
+  <div id="chat-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm"><div class="w-full max-w-sm bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col"><div class="p-4 border-b flex items-center justify-between"><h3 id="chat-peer-name" class="font-extrabold text-sm">Driver</h3><button onclick="closeModal('chat-drawer')"><i data-lucide="x" class="w-4 h-4"></i></button></div><div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-2 text-xs"></div><div class="p-3 border-t flex gap-2"><input id="chat-input" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs" /><button onclick="sendChatFromInput()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Send</button></div></div></div>
+
+  <div id="toast-container" class="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 items-center pointer-events-none"></div>
+
+  <script src="script.js"></script>
+  <script>
+    window.__SUPA_URL__ = "https://xglsampckermarjpczdf.supabase.co";
+    window.__SUPA_KEY__ = "sb_publishable_x-dPR7pzhvJgag9soW0I8w_yfKTmi6A";
+    window.ACX_APP = "Rider";
+  </script>
+  <script src="acacia-support.js"></script>
+  <script src="acacia-help.js"></script>
+  <script src="pwa.js"></script>
+</body>
+</html>
