@@ -72,6 +72,7 @@
     let walletBalanceKES = Number(lsGet('acacia_wallet', 0));
     let walletTx = lsGet('acacia_wallet_tx', []);
     let activityLog = lsGet('acacia_activity', []);
+    var PLATFORM_RATE = 0.15;
     let commissionLedger = lsGet('acacia_commission_ledger', []);
     let savedPins = lsGet('acacia_saved_pins', {});
     let promoCode = null;
@@ -346,7 +347,7 @@
     function acceptDriverReq(i) {
       const req = driverRequests[i];
       activityLog.unshift({ type: 'ride', title: `${req.pickup} → ${req.dropoff}`, date: 'Just now', amountKES: req.fareKES, status: 'Accepted' });
-      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: 'Ride', ref: req.pickup, grossKES: req.fareKES, rate: 0.18, status: 'Settled' });
+      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: 'Ride', ref: req.pickup, grossKES: req.fareKES, rate: PLATFORM_RATE, status: 'Settled' });
       driverRequests.splice(i, 1);
       lsSet('acacia_activity', activityLog); lsSet('acacia_commission_ledger', commissionLedger); lsSet('acacia_driver_requests', driverRequests);
       renderPortal(); showToast('Ride accepted & logged!', 'success');
@@ -524,7 +525,7 @@
       document.getElementById('trip-progress-bar').style.width = '65%';
       activityLog.unshift({ type: 'ride', title: `${pickup.split(',')[0]} → ${dropoff.split(',')[0]}`, date: 'Just now', amountKES: fare, status: 'Completed' });
       lsSet('acacia_activity', activityLog);
-      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: 'Ride', ref: `${pickup.split(',')[0]} → ${dropoff.split(',')[0]}`, grossKES: fare, rate: 0.18, status: 'Settled' });
+      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: 'Ride', ref: `${pickup.split(',')[0]} → ${dropoff.split(',')[0]}`, pay: selectedPayment, grossKES: fare, rate: PLATFORM_RATE, status: 'Settled' });
       lsSet('acacia_commission_ledger', commissionLedger);
     }
     function cancelActiveTrip() { document.getElementById('active-trip-card').classList.add('hidden'); }
@@ -576,7 +577,7 @@
       activityLog.unshift({ type: food_or_shop(cart), title: itemsText, date: 'Just now', amountKES: total, status: 'Preparing' });
       const food = cart.filter(i => !String(i.id).startsWith('shop-'));
       if (food.length) partnerOrders.unshift({ id: 'ORD-' + Date.now().toString().slice(-3), customer: currentUser?.name || 'Guest', items: food.map(i => `${i.name} ×${i.qty}`).join(', '), totalKES: food.length === cart.length ? total : food.reduce((s, i) => s + i.priceKES * i.qty, 0), status: 'Pending' });
-      commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4), service: food_or_shop(cart) === 'food' ? 'Food' : 'Shop', ref: 'Acacia', grossKES: total, rate: 0.15, status: 'Settled' });
+      recordSales(cart, total - 150);
       lsSet('acacia_activity', activityLog); lsSet('acacia_partner_orders', partnerOrders); lsSet('acacia_commission_ledger', commissionLedger);
       saveShopOrder(cart, currentUser?.name || 'Guest');
       cart = []; promoCode = null; renderCart(); closeModal('cart-drawer'); showToast('Order placed!', 'success'); renderShop(); renderRestaurants();
@@ -1346,3 +1347,60 @@ function openSocial(k) { SOCIAL[k] ? window.open(SOCIAL[k], '_blank', 'noopener'
     .map(([k, c, t]) => `<button aria-label="${k}" style="background:${c}" onclick="openSocial('${k}')">${t}</button>`).join('') + '<button aria-label="Light or dark" style="background:#fff" onclick="toggleTheme()">🌞</button>';
   document.body.appendChild(bar);
 })();
+
+function recordSales(items, goodsKES) {
+  const before = commissionLedger.length;
+  const full = items.reduce((n, i) => n + i.priceKES * i.qty, 0);
+  [['Food', false], ['Shop', true]].forEach(([service, shop]) => {
+    const part = items.filter(i => String(i.id).startsWith('shop-') === shop).reduce((n, i) => n + i.priceKES * i.qty, 0);
+    if (part) commissionLedger.unshift({ id: 'TX-' + Date.now().toString().slice(-4) + service[0], service, ref: 'Acacia', grossKES: Math.round(goodsKES * part / full), rate: PLATFORM_RATE, status: 'Settled' });
+  });
+  if (commissionLedger.length > before) commissionLedger[0].deliveryKES = 150;
+}
+// Shows drivers, restaurants and clothes sellers what they sold, the platform fee and what is theirs.
+var basePortal = renderPortal;
+renderPortal = function () {
+  basePortal();
+  const service = { 'Driver': 'Ride', 'Restaurant Partner': 'Food', 'Cloth Seller': 'Shop' }[currentUser.role];
+  if (!service) return;
+  const rows = commissionLedger.filter(r => r.service === service);
+  const gross = rows.reduce((n, r) => n + r.grossKES, 0), fee = rows.reduce((n, r) => n + Math.round(r.grossKES * r.rate), 0);
+  document.getElementById('portal-workspace').insertAdjacentHTML('afterbegin',
+    `<div class="p-3 rounded-2xl border text-xs space-y-1"><b>Acacia takes 15% of every ${service === 'Ride' ? 'ride' : 'sale'}</b><div>Total: ${formatPrice(gross)} • Commission: ${formatPrice(fee)} • <b>You keep: ${formatPrice(gross - fee)}</b></div></div>`);
+};
+
+/* ---------- Admin wallet: customer payments come here first, then 85% is paid out ---------- */
+var PAYEES = { Ride: 'Drivers', Food: 'Restaurants', Shop: 'Clothes sellers' };
+function walletTotals() {
+  const paid = lsGet('acacia_paid_out', []), t = { received: 0, commission: 0, delivery: 0, cashFee: 0, owed: { Ride: 0, Food: 0, Shop: 0 }, paid };
+  commissionLedger.forEach(r => {
+    const fee = Math.round(r.grossKES * r.rate);
+    if (r.pay === 'Cash') { t.cashFee += fee; return; } // the driver is holding this money
+    t.received += r.grossKES + (r.deliveryKES || 0); t.commission += fee; t.delivery += r.deliveryKES || 0; t.owed[r.service] += r.grossKES - fee;
+  });
+  paid.forEach(p => { t.owed[p.service] -= p.amountKES; });
+  t.balance = t.commission + t.delivery + t.owed.Ride + t.owed.Food + t.owed.Shop;
+  return t;
+}
+function payOut(service) {
+  const amountKES = walletTotals().owed[service];
+  if (amountKES <= 0 || !confirm(`Have you sent ${formatPrice(amountKES)} to ${PAYEES[service].toLowerCase()}? This records it as paid.`)) return;
+  lsSet('acacia_paid_out', [{ service, amountKES, date: new Date().toLocaleString() }, ...lsGet('acacia_paid_out', [])]);
+  renderAdminWallet();
+}
+function renderAdminWallet() {
+  const section = document.getElementById('admin-section');
+  let box = document.getElementById('admin-wallet');
+  if (!box) { box = document.createElement('div'); box.id = 'admin-wallet'; section.prepend(box); }
+  const t = walletTotals(), row = 'flex justify-between items-center gap-2 py-2 border-t text-xs';
+  box.className = 'p-5 rounded-3xl border space-y-1';
+  box.innerHTML = `<div class="text-xs font-bold">Admin Wallet</div><div class="text-3xl font-extrabold">${formatPrice(t.balance)}</div>
+    <div class="${row}"><span>Received from customers</span><b>${formatPrice(t.received)}</b></div>
+    <div class="${row}"><span>Your 15% commission</span><b>${formatPrice(t.commission)}</b></div>
+    <div class="${row}"><span>Delivery fees</span><b>${formatPrice(t.delivery)}</b></div>
+    <div class="${row}"><span>Commission drivers owe you from cash rides</span><b>${formatPrice(t.cashFee)}</b></div>` +
+    Object.keys(PAYEES).map(k => `<div class="${row}"><span>Owed to ${PAYEES[k].toLowerCase()}: <b>${formatPrice(t.owed[k])}</b></span>${t.owed[k] > 0 ? `<button onclick="payOut('${k}')" class="px-3 py-1.5 rounded-xl bg-acacia-600 text-white font-bold">Mark as paid</button>` : ''}</div>`).join('') +
+    t.paid.slice(0, 5).map(p => `<div class="text-[11px]">Paid ${formatPrice(p.amountKES)} to ${PAYEES[p.service].toLowerCase()} • ${p.date}</div>`).join('');
+}
+var baseAdmin = renderAdminWorkspace;
+renderAdminWorkspace = function () { baseAdmin(); renderAdminWallet(); };
