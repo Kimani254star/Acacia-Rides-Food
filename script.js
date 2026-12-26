@@ -158,25 +158,6 @@
         ? `Already have an account? <button type="button" onclick="switchAuthMode('login')" class="font-bold text-slate-900 hover:text-[#0b4fe6] hover:underline">Login</button>`
         : `Don't have an account? <button type="button" onclick="switchAuthMode('signup')" class="font-bold text-slate-900 hover:text-[#0b4fe6] hover:underline">Create account</button>`;
     }
-    function handleAuthSubmit(e) {
-      e.preventDefault();
-      const email = document.getElementById('auth-email').value.trim();
-      const role = document.getElementById('auth-role').value;
-      const fullName = document.getElementById('auth-fullname')?.value?.trim();
-      const company = document.getElementById('auth-company')?.value?.trim();
-      const name = authMode === 'signup' && fullName ? fullName : email.split('@')[0];
-      currentUser = { name, email, role, company };
-      if (document.getElementById('auth-remember')?.checked) lsSet('acacia_user', currentUser);
-      updateAuthUI(); closeModal('auth-modal');
-      activePortalSub = 'overview';
-      switchMode(role === 'Admin' ? 'admin' : 'portal');
-      showToast(`Signed in as ${role}`, 'success');
-    }
-    function logoutUser() {
-      currentUser = null;
-      try { localStorage.removeItem('acacia_user'); } catch (e) {}
-      updateAuthUI(); switchMode('ride');
-    }
     function updateAuthUI() {
       const showAdmin = isAdminUser();
       const showPortal = Boolean(currentUser && !showAdmin);

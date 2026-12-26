@@ -1,6 +1,6 @@
 // Network first, so updates show at once; the saved copy is used when offline.
-const CACHE = 'acacia-rider-v13';
-const FILES = ['./', 'index.html', 'styles.css', 'script.js', 
+const CACHE = 'acacia-rider-v15';
+const FILES = ['./', 'index.html', 'styles.css', 'script.js', 'acacia-sync.js', 'acacia-auth.js', 'acacia-market.js', 
     'manifest.webmanifest', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
